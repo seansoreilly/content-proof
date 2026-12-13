@@ -1,50 +1,52 @@
-import { NextResponse } from "next/server";
+import { parseNonNegativeInt } from "@/lib/http";
 import { buildInclusionProof } from "@/lib/log-head";
+import { jsonResponse, publicOptions, publicRoute } from "@/lib/public-route";
+import { isSignatureString } from "@/lib/record";
 import { getLogStore } from "@/lib/redis";
-
-const SIGNATURE_RE = /^[A-Za-z0-9_-]{86}$/;
 
 /**
  * GET /api/log/proof?index=N   or   ?signature=<record signature>
- *   →  { index, size, root, leaf, proof[] }
+ *   →  { index, size, root, leafHash, proof[], head }
  *
- * Together with a signed tree head this proves a record is in the log.
+ * `head` is a signed tree head over the same tree as `root`, so the proof is
+ * checkable on its own: audit path to `root`, then the head signature.
  */
 export const dynamic = "force-dynamic";
 
-export async function GET(request: Request): Promise<Response> {
-  const url = new URL(request.url);
-  const indexParam = url.searchParams.get("index");
-  const signature = url.searchParams.get("signature");
+export const OPTIONS = publicOptions(["GET"]);
 
-  try {
+const fail = (error: string, status: number): Response => jsonResponse({ error }, status);
+
+export const GET = publicRoute(
+  {
+    limit: 60,
+    prefix: "rl:log-proof",
+    failureStatus: 503,
+    failureMessage: "Log unavailable",
+    logTag: "[log/proof] failed",
+  },
+  async (request: Request): Promise<Response> => {
+    const url = new URL(request.url);
+    const indexParam = url.searchParams.get("index");
+    const signature = url.searchParams.get("signature");
+
+    if (indexParam !== null && signature !== null) return fail("Provide index or signature, not both", 400);
+
     const log = getLogStore();
     let index: number | null = null;
     if (indexParam !== null) {
-      index = Number(indexParam);
-      if (!Number.isInteger(index) || index < 0) {
-        return NextResponse.json({ error: "index must be a non-negative integer" }, { status: 400 });
-      }
+      index = parseNonNegativeInt(indexParam);
+      if (index === null) return fail("index must be a non-negative integer", 400);
     } else if (signature !== null) {
-      if (!SIGNATURE_RE.test(signature)) {
-        return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
-      }
+      if (!isSignatureString(signature)) return fail("Invalid signature", 400);
       index = await log.indexOf(signature);
-      if (index === null) {
-        return NextResponse.json({ error: "Record not in log" }, { status: 404 });
-      }
+      if (index === null) return fail("Record not in log", 404);
     } else {
-      return NextResponse.json({ error: "index or signature is required" }, { status: 400 });
+      return fail("index or signature is required", 400);
     }
 
     const proof = await buildInclusionProof(log, index);
-    if (!proof) return NextResponse.json({ error: "No such entry" }, { status: 404 });
-    return NextResponse.json(proof, {
-      status: 200,
-      headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" },
-    });
-  } catch (error) {
-    console.error("[log/proof] failed", error);
-    return NextResponse.json({ error: "Log unavailable" }, { status: 503 });
+    if (!proof) return fail("No such entry", 404);
+    return jsonResponse(proof, 200, { "Cache-Control": "no-store" });
   }
-}
+);

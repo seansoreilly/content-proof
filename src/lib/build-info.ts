@@ -8,23 +8,15 @@ export interface BuildInfo {
 }
 
 /**
- * Get build information injected at build time
+ * Get build information inlined at build time via the `env` key in
+ * `next.config.ts`. Each value is read with a literal `process.env.X` access
+ * so the bundler can substitute it.
  */
 export function getBuildInfo(): BuildInfo {
-  // Safe access to potentially undefined globals (especially in Turbopack/dev mode)
-  const commitHash =
-    (typeof __COMMIT_HASH__ !== "undefined" ? __COMMIT_HASH__ : null) ||
-    "unknown";
-  const buildTime =
-    (typeof __BUILD_TIME__ !== "undefined" ? __BUILD_TIME__ : null) ||
-    "unknown";
-  const buildVersion =
-    (typeof __BUILD_VERSION__ !== "undefined" ? __BUILD_VERSION__ : null) ||
-    "unknown";
-  const environment =
-    (typeof __NODE_ENV__ !== "undefined" ? __NODE_ENV__ : null) ||
-    process.env.NODE_ENV ||
-    "development";
+  const commitHash = process.env.NEXT_PUBLIC_BUILD_COMMIT || "unknown";
+  const buildTime = process.env.NEXT_PUBLIC_BUILD_TIME || "unknown";
+  const buildVersion = process.env.NEXT_PUBLIC_BUILD_VERSION || "unknown";
+  const environment = process.env.NODE_ENV || "development";
 
   return {
     commitHash,
@@ -34,32 +26,4 @@ export function getBuildInfo(): BuildInfo {
     isProduction: environment === "production",
     isDevelopment: environment === "development",
   };
-}
-
-/**
- * Format build time for display
- */
-export function formatBuildTime(buildTime: string): string {
-  if (buildTime === "unknown") return "Unknown";
-
-  try {
-    const date = new Date(buildTime);
-    return date.toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return buildTime;
-  }
-}
-
-/**
- * Get short display version (commit hash only)
- */
-export function getShortVersion(): string {
-  const { commitHash } = getBuildInfo();
-  return commitHash === "unknown" ? "dev" : commitHash;
 }

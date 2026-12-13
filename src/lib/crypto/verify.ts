@@ -1,4 +1,4 @@
-import * as nacl from "tweetnacl";
+import { ed25519 } from "@noble/curves/ed25519.js";
 import { base64ToBytes, fromBase64Url, utf8ToBytes } from "@/lib/base64";
 import {
   findPublicKey,
@@ -44,12 +44,22 @@ function spkiBase64ToRawKey(spkiBase64: string): Uint8Array {
   return der.slice(-32);
 }
 
+/**
+ * Verify with RFC 8032 strict rules (`zip215: false`). noble defaults ed25519
+ * to ZIP-215, a looser consensus-oriented rule set that accepts non-canonical
+ * point encodings. Strict mode instead requires canonical encodings of R and
+ * the public key, rejects S >= L (so signatures are not malleable), and
+ * rejects small-order public keys. That is at least as strict as tweetnacl.
+ * node:crypto (OpenSSL) on the server and WebCrypto in the browser only emit
+ * canonical signatures from properly generated keys, so every signature the
+ * app produces still verifies. Never throws: malformed input is just invalid.
+ */
 function verifyDetached(message: string | Uint8Array, signatureBase64Url: string, rawKey: Uint8Array): boolean {
   try {
     const msg = typeof message === "string" ? utf8ToBytes(message) : message;
     const signature = fromBase64Url(signatureBase64Url);
     if (signature.length !== 64 || rawKey.length !== 32) return false;
-    return nacl.sign.detached.verify(msg, signature, rawKey);
+    return ed25519.verify(signature, msg, rawKey, { zip215: false });
   } catch {
     return false;
   }
@@ -83,9 +93,16 @@ export function verifyEd25519Raw(
 
 /**
  * Verify a record against the file's SHA-256 (hex) and the published key set.
- * Order matters for the error reported: an unpublished key is the most
- * important thing to tell the user, then a changed file, then a bad service
- * signature, then a bad account-holder signature.
+ *
+ * The order decides which failure is reported, and it is deliberate: every
+ * check that needs only the record runs before the check that needs the file.
+ * The service signature covers the record's own hash, so it can be checked
+ * without the file. A forged or edited record is therefore reported as such
+ * and never as "your file changed", which would send the user chasing the
+ * wrong problem. Only a genuine record can reach the file comparison, so
+ * hash-mismatch reliably means "right record, wrong file".
+ *
+ * Order: unknown-key, bad-signature, bad-user-signature, hash-mismatch, ok.
  */
 export function verifyRecord(
   record: SignatureRecord,
@@ -103,24 +120,27 @@ export function verifyRecord(
   } catch {
     return { ok: false, reason: "malformed" };
   }
-  if (recordHashHex !== fileHashHex.toLowerCase()) {
-    return { ok: false, reason: "hash-mismatch" };
-  }
 
   if (!verifyEd25519(serviceMessageFor(record, recordHashHex), record.s, entry.publicKey)) {
     return { ok: false, reason: "bad-signature" };
   }
 
-  if (record.v === RECORD_VERSION_USER_SIGNED) {
+  const userSigned = record.v === RECORD_VERSION_USER_SIGNED;
+  if (userSigned) {
     if (!record.u || !record.us) return { ok: false, reason: "malformed" };
     const userMessage = buildSignedMessage(recordHashHex, record.e, record.t);
     if (!verifyEd25519Raw(userMessage, record.us, record.u)) {
       return { ok: false, reason: "bad-user-signature" };
     }
-    return { ok: true, keyId: record.k, userSigned: true, userKey: record.u };
   }
 
-  return { ok: true, keyId: record.k, userSigned: false };
+  if (recordHashHex !== fileHashHex.toLowerCase()) {
+    return { ok: false, reason: "hash-mismatch" };
+  }
+
+  return userSigned && record.u
+    ? { ok: true, keyId: record.k, userSigned: true, userKey: record.u }
+    : { ok: true, keyId: record.k, userSigned: false };
 }
 
 /** Shape of the pre-version-2 payload that older QR codes still carry. */

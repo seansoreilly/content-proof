@@ -1,5 +1,5 @@
-import { NextResponse } from "next/server";
 import { buildSignedLogHead } from "@/lib/log-head";
+import { jsonResponse, publicOptions, publicRoute } from "@/lib/public-route";
 import { getLogStore } from "@/lib/redis";
 
 /**
@@ -11,15 +11,18 @@ import { getLogStore } from "@/lib/redis";
  */
 export const dynamic = "force-dynamic";
 
-export async function GET(): Promise<Response> {
-  try {
+export const OPTIONS = publicOptions(["GET"]);
+
+export const GET: (request: Request) => Promise<Response> = publicRoute(
+  {
+    limit: 60,
+    prefix: "rl:log-head",
+    failureStatus: 503,
+    failureMessage: "Log head unavailable",
+    logTag: "[log/head] failed",
+  },
+  async (): Promise<Response> => {
     const head = await buildSignedLogHead(getLogStore());
-    return NextResponse.json(head, {
-      status: 200,
-      headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" },
-    });
-  } catch (error) {
-    console.error("[log/head] failed", error);
-    return NextResponse.json({ error: "Log head unavailable" }, { status: 503 });
+    return jsonResponse(head, 200, { "Cache-Control": "no-store" });
   }
-}
+);

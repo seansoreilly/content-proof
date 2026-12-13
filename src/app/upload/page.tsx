@@ -1,66 +1,48 @@
-"use client";
+import type { Metadata } from "next";
+import type { ReactElement } from "react";
+import { getServerSession } from "next-auth";
+import FileUpload from "@/components/FileUpload";
+import { SignInButton } from "@/components/SignInButton";
+import { Eyebrow, Panel } from "@/components/ui";
+import { authOptions } from "@/lib/auth/options";
 
-import FileUpload from "../../components/FileUpload";
-import Link from "next/link";
-import AnimatedBackground from "../../components/AnimatedBackground";
-import GradientHeading from "../../components/GradientHeading";
+export const metadata: Metadata = { title: "Sign a file" };
 
-export default function UploadPage() {
+export default async function UploadPage(): Promise<ReactElement> {
+  const session = await getServerSession(authOptions);
+
   return (
-    <main className="relative flex flex-col items-center justify-center min-h-screen overflow-hidden p-4">
-      {/* Animated Background */}
-      <AnimatedBackground
-        orbs={[
-          "w-80 h-80 bg-accent-purple/20 -top-20 left-1/2 -translate-x-1/2",
-          "w-56 h-56 bg-accent-teal/20 bottom-10 right-10",
-          "w-64 h-64 bg-accent-blue/15 top-1/3 -left-20",
-        ]}
-      />
-
-      {/* Back Navigation */}
-      <div className="absolute top-6 left-6">
-        <Link href="/" aria-label="Back to home" className="btn-secondary">
-          ← Home
-        </Link>
-      </div>
-
-      {/* Centered Icon with Glow Effect */}
-      <div className="mb-6">
-        <div className="relative">
-          <div className="w-16 h-16 mx-auto mb-4 flex items-center justify-center rounded-2xl bg-blue-600 shadow-lg">
-            <svg
-              className="w-8 h-8 text-white"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M9 19l3 3m0 0l3-3m-3 3V10"
-              />
-            </svg>
-          </div>
-        </div>
-      </div>
-
-      <GradientHeading className="text-3xl md:text-5xl mb-8 text-center">
-        Sign a File
-      </GradientHeading>
-
-      <div className="glass w-full max-w-lg">
-        <FileUpload />
-      </div>
-
-      {/* Security Note */}
-      <div className="mt-8 max-w-lg text-center">
-        <p className="text-sm text-light-500 flex items-center justify-center gap-2">
-          <span className="text-lg">🔒</span>
-          Your files are processed locally and never stored on our servers. Only
-          cryptographic signatures are generated for verification.
+    <div className="mx-auto w-full max-w-[42rem] px-4 py-10 sm:py-16">
+      <h1 className="mb-8">Sign a file</h1>
+      {session?.user?.email ? (
+        <Panel>
+          <FileUpload email={session.user.email} />
+        </Panel>
+      ) : (
+        <Panel className="flex flex-col items-start gap-4">
+          <Eyebrow>Sign in</Eyebrow>
+          <p>Sign in with Google to sign a file.</p>
+          <SignInButton callbackUrl="/upload" />
+        </Panel>
+      )}
+      <div className="mt-8 flex max-w-[60ch] flex-col gap-3 text-mute">
+        <p>
+          Sign the file you already have. It is not uploaded, and there is
+          nothing to download back: this browser reads it, computes its
+          SHA-256 fingerprint, and only that fingerprint is signed, first by
+          this browser&apos;s key and then by ContentProof.
+        </p>
+        <p>
+          The only thing you download is the seal. Keep your original file
+          unchanged, because whoever verifies the seal needs that exact file.
+          A re-saved, converted or compressed copy will not match.
+        </p>
+        <p>
+          Each record is also appended to ContentProof&apos;s public, permanent
+          transparency log. The log feed shows only hashes, times and key ids,
+          but anyone holding your link or seal sees your email.
         </p>
       </div>
-    </main>
+    </div>
   );
 }

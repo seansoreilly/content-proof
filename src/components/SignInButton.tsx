@@ -1,28 +1,65 @@
 "use client";
 
-import { signIn } from "next-auth/react";
+import type { ReactElement } from "react";
+import { getProviders, signIn } from "next-auth/react";
+import { Button } from "@/components/ui";
 
-export function SignInButton() {
+/**
+ * Tries the development-only debug provider and reports whether it signed the
+ * visitor in. It checks the provider list first because next-auth's signIn
+ * navigates to its own sign-in page, rather than resolving with an error, when
+ * the provider is not registered; that happens whenever NEXT_PUBLIC_DEBUG_AUTH
+ * is set without the server-side DEBUG_AUTH.
+ */
+async function trySignInWithDebug(): Promise<boolean> {
+  try {
+    const providers = await getProviders();
+    if (!providers || !("debug" in providers)) return false;
+    const result = await signIn("debug", { redirect: false });
+    return result !== undefined && result.ok && !result.error;
+  } catch {
+    return false;
+  }
+}
+
+function signInWithGoogle(callbackUrl: string | undefined): void {
+  void signIn("google", callbackUrl ? { callbackUrl } : undefined);
+}
+
+export function SignInButton({ callbackUrl }: { callbackUrl?: string }): ReactElement {
   return (
-    <button
+    <Button
       onClick={() => {
-        // UI hint only. The server registers the debug provider solely when
-        // DEBUG_AUTH=true outside production; this flag just picks which
-        // provider the button calls.
-        if (process.env.NEXT_PUBLIC_DEBUG_AUTH === "true") {
-          void signIn("debug", { redirect: false }).then(() => {
-            window.location.reload();
+        // NEXT_PUBLIC_DEBUG_AUTH only picks which provider the button calls.
+        // The server registers the debug provider solely when DEBUG_AUTH=true
+        // outside production, so both must be set together; if only this one
+        // is set the debug attempt fails and we fall back to Google.
+        // Both checks are inlined at build time, so a production bundle never
+        // calls the debug provider even if the flag leaks into its environment.
+        if (process.env.NODE_ENV !== "production" && process.env.NEXT_PUBLIC_DEBUG_AUTH === "true") {
+          void trySignInWithDebug().then((signedIn) => {
+            if (!signedIn) {
+              console.warn(
+                "Debug sign-in failed: either DEBUG_AUTH=true is not set on the server, or the sign-in callback rejected DEBUG_AUTH_EMAIL (check ALLOWED_EMAIL_DOMAINS). Falling back to Google.",
+              );
+              signInWithGoogle(callbackUrl);
+              return;
+            }
+            if (callbackUrl) window.location.assign(callbackUrl);
+            else window.location.reload();
           });
           return;
         }
 
-        signIn("google");
+        signInWithGoogle(callbackUrl);
       }}
-      className="btn-primary flex items-center gap-3 relative overflow-hidden group transition-all duration-300 hover:scale-105"
     >
       {/* Google Icon */}
       <svg
-        className="w-5 h-5 text-white group-hover:scale-110 transition-transform duration-300"
+        className="mr-2 h-4 w-4"
+        width={16}
+        height={16}
+        aria-hidden="true"
         viewBox="0 0 24 24"
       >
         <path
@@ -42,10 +79,7 @@ export function SignInButton() {
           d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
         />
       </svg>
-      <span className="text-white font-medium">Sign in with Google</span>
-
-      {/* Hover effect overlay */}
-      <div className="absolute inset-0 bg-gradient-to-r from-accent-purple/20 to-accent-teal/20 opacity-0 group-hover:opacity-100 transition-opacity duration-300 rounded-lg"></div>
-    </button>
+      <span>Sign in with Google</span>
+    </Button>
   );
 }
