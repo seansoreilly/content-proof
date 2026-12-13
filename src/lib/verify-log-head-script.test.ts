@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { stubServerKeys, type TestKeyPair } from "@/test/fixtures";
+import { makeKeyPair, stubServerKeys, type TestKeyPair } from "@/test/fixtures";
 import { keyIdFromSpkiBase64 } from "@/lib/keyset";
 import { createMemoryLogStore, type LogStore } from "@/lib/log-store";
 import type { SignedLogHead } from "@/lib/log-verify";
@@ -38,6 +38,15 @@ function rec(i: number): SignatureRecord {
     t: 1_760_000_000_000 + i,
     s: String.fromCharCode(65 + (i % 26)).repeat(85) + String.fromCharCode(65 + Math.floor(i / 26)),
   };
+}
+
+/** A key set document, the first pair current. */
+function keySet(...pairs: TestKeyPair[]): { current: string; keys: Record<string, { keyId: string; algorithm: string; publicKey: string }> } {
+  const entries = pairs.map((p) => {
+    const keyId = keyIdFromSpkiBase64(p.publicKeyBase64);
+    return [keyId, { keyId, algorithm: "Ed25519", publicKey: p.publicKeyBase64 }] as const;
+  });
+  return { current: entries[0][0], keys: Object.fromEntries(entries) };
 }
 
 describe("verify-log-head script: Merkle verifier", () => {
@@ -72,6 +81,8 @@ describe("verify-log-head script: end to end", () => {
   let pair: TestKeyPair;
   /** Runs before each consistency request is served: simulates appends racing the script, or an outage. */
   let beforeConsistency: (() => Promise<Response | void>) | null = null;
+  /** An extra key the live key set publishes alongside the real one: a key swap or a rogue addition. */
+  let extraLiveKey: TestKeyPair | null = null;
 
   beforeAll(async () => {
     dir = mkdtempSync(path.join(tmpdir(), "log-head-script-"));
@@ -80,11 +91,7 @@ describe("verify-log-head script: end to end", () => {
         const url = req.url ?? "/";
         let response: Response;
         if (url === "/.well-known/public-keys.json") {
-          const keyId = keyIdFromSpkiBase64(pair.publicKeyBase64);
-          response = Response.json({
-            current: keyId,
-            keys: { [keyId]: { keyId, algorithm: "Ed25519", publicKey: pair.publicKeyBase64 } },
-          });
+          response = Response.json(keySet(pair, ...(extraLiveKey ? [extraLiveKey] : [])));
         } else if (url.startsWith("/api/log/consistency")) {
           const { GET } = await import("@/app/api/log/consistency/route");
           const override = beforeConsistency ? await beforeConsistency() : undefined;
@@ -109,6 +116,7 @@ describe("verify-log-head script: end to end", () => {
     log = createMemoryLogStore();
     pair = stubServerKeys();
     beforeConsistency = null;
+    extraLiveKey = null;
   });
 
   async function head(): Promise<SignedLogHead> {
@@ -122,10 +130,10 @@ describe("verify-log-head script: end to end", () => {
     return file;
   }
 
-  function run(...files: string[]): Promise<{ code: number; output: string }> {
+  function run(...args: string[]): Promise<{ code: number; output: string }> {
     return new Promise((resolve) => {
       const env = { ...process.env, VERIFY_LOG_HEAD_RETRY_MS: "1,1" };
-      execFile(process.execPath, [scriptPath, "--base-url", baseUrl, ...files], { env }, (error, stdout, stderr) => {
+      execFile(process.execPath, [scriptPath, "--base-url", baseUrl, ...args], { env }, (error, stdout, stderr) => {
         resolve({ code: error ? Number(error.code ?? 1) : 0, output: `${stdout}${stderr}` });
       });
     });
@@ -262,5 +270,73 @@ describe("verify-log-head script: end to end", () => {
     expect(result.code, result.output).toBe(3);
     expect(result.output).toContain("service unavailable");
     expect(calls).toBe(3);
+  });
+  it("with --pinned-keys, accepts heads signed by a pinned key the service also publishes", async () => {
+    await append(0, 2);
+    const prev = save("prev.json", await head());
+    await append(2, 4);
+    const next = save("next.json", await head());
+    const pinned = save("pinned.json", keySet(pair));
+    const result = await run("--pinned-keys", pinned, next, prev);
+    expect(result.code, result.output).toBe(0);
+    expect(result.output).toContain("matches the pinned keys");
+  });
+
+  it("with --pinned-keys, fails when the service signs with a key that is not pinned", async () => {
+    await append(0, 2);
+    const next = save("next.json", await head());
+    const pinned = save("pinned.json", keySet(makeKeyPair()));
+    const result = await run("--pinned-keys", pinned, next);
+    expect(result.code).toBe(1);
+    expect(result.output).toContain("not in the pinned key set");
+  });
+
+  it("with --pinned-keys, fails when the live key set publishes an extra key", async () => {
+    await append(0, 2);
+    const next = save("next.json", await head());
+    const pinned = save("pinned.json", keySet(pair));
+    extraLiveKey = makeKeyPair();
+    const result = await run("--pinned-keys", pinned, next);
+    expect(result.code).toBe(1);
+    expect(result.output).toContain("not in the pinned key set");
+  });
+
+  it("with --pinned-keys, fails when a pinned key id is published with different key bytes", async () => {
+    await append(0, 2);
+    const next = save("next.json", await head());
+    const doc = keySet(pair);
+    const other = keySet(makeKeyPair());
+    const keyId = doc.current;
+    doc.keys[keyId] = { ...doc.keys[keyId], publicKey: Object.values(other.keys)[0].publicKey };
+    const pinned = save("pinned.json", doc);
+    const result = await run("--pinned-keys", pinned, next);
+    expect(result.code).toBe(1);
+    expect(result.output).toMatch(/different public key|signature does not verify/);
+  });
+
+  it("with --pinned-keys, fails instead of skipping a previous head signed by an unpinned key", async () => {
+    await append(0, 2);
+    const oldPair = pair;
+    const prev = save("prev.json", await head());
+    pair = stubServerKeys();
+    await append(2, 4);
+    const next = save("next.json", await head());
+    // The pinned set knows only the new key; the service publishes only the new key.
+    const pinned = save("pinned.json", keySet(pair));
+    let result = await run("--pinned-keys", pinned, next, prev);
+    expect(result.code).toBe(1);
+    expect(result.output).toContain("previous head");
+    expect(result.output).toContain("not in the pinned key set");
+    // Pinning the old key too (a planned rotation) makes it pass.
+    result = await run("--pinned-keys", save("pinned2.json", keySet(pair, oldPair)), next, prev);
+    expect(result.code, result.output).toBe(0);
+  });
+
+  it("rejects a --pinned-keys file that is not a key set", async () => {
+    await append(0, 1);
+    const next = save("next.json", await head());
+    const result = await run("--pinned-keys", save("bad-pinned.json", { keys: [] }), next);
+    expect(result.code).toBe(2);
+    expect(result.output).toContain("pinned key set");
   });
 });
