@@ -2,9 +2,19 @@
 /**
  * Verify a freshly archived transparency-log head before it is committed.
  *
- *   node scripts/verify-log-head.mjs --base-url https://contentproof.app NEW.json [PREVIOUS.json]
+ *   node scripts/verify-log-head.mjs --base-url https://contentproof.app \
+ *     [--pinned-keys src/lib/production-keys.json] NEW.json [PREVIOUS.json]
  *
  * (`--base-url` may instead come from CONTENTPROOF_BASE_URL.)
+ *
+ * With `--pinned-keys`, the keys come from that committed file, not from the
+ * service. The live key set is still fetched, and must publish nothing the
+ * pinned file does not hold with the same bytes. Without the pin, whoever
+ * controls the deployment controls the keys the check uses, so a swapped
+ * signing key would sail through; with it, a new key fails the run until
+ * someone commits it to the pinned file on purpose. A previous head signed by
+ * a key that is not pinned also fails, instead of being skipped: the pinned
+ * file keeps retired keys, so there is no rotation excuse.
  *
  * 1. Fetches /.well-known/public-keys.json and checks NEW's Ed25519 signature.
  * 2. With PREVIOUS: checks its signature too when its key is still published
@@ -118,7 +128,7 @@ function headSignatureValid(head, entry) {
 
 function requireSignedHead(head, keys, label) {
   const entry = findKey(keys, head.keyId);
-  if (!entry) fail(`${label} is signed by key ${head.keyId}, which is not in the published key set`);
+  if (!entry) fail(`${label} is signed by key ${head.keyId}, which is not in the ${keys.label ?? "published"} key set`);
   if (!headSignatureValid(head, entry)) fail(`${label} signature does not verify (size ${head.size}, root ${head.root})`);
 }
 
@@ -188,19 +198,70 @@ function checkConsistencyResponse(old, body, keys, label) {
 
 // ---- Main ----
 
+const USAGE =
+  "usage: node scripts/verify-log-head.mjs --base-url <url> [--pinned-keys <keys.json>] <new-head.json> [<previous-head.json>]";
+
+function usage(message) {
+  if (message) console.error(message);
+  console.error(USAGE);
+  process.exit(2);
+}
+
 function parseArgs(argv) {
   const files = [];
   let baseUrl = process.env.CONTENTPROOF_BASE_URL;
+  let pinnedFile;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--base-url") baseUrl = argv[++i];
     else if (argv[i].startsWith("--base-url=")) baseUrl = argv[i].slice("--base-url=".length);
+    else if (argv[i] === "--pinned-keys") pinnedFile = argv[++i];
+    else if (argv[i].startsWith("--pinned-keys=")) pinnedFile = argv[i].slice("--pinned-keys=".length);
     else files.push(argv[i]);
   }
-  if (!baseUrl || files.length < 1 || files.length > 2) {
-    console.error("usage: node scripts/verify-log-head.mjs --base-url <url> <new-head.json> [<previous-head.json>]");
-    process.exit(2);
+  if (!baseUrl || files.length < 1 || files.length > 2 || pinnedFile === "") usage();
+  return { baseUrl: baseUrl.replace(/\/+$/, ""), pinnedFile, newFile: files[0], prevFile: files[1] };
+}
+
+/** True for a {current, keys: {id: {publicKey}}} document whose entries are keyed by their own id. */
+function isKeySet(value) {
+  if (!value || typeof value !== "object" || typeof value.keys !== "object" || value.keys === null) return false;
+  if (Array.isArray(value.keys)) return false;
+  const entries = Object.entries(value.keys);
+  return (
+    entries.length > 0 &&
+    entries.every(([id, entry]) => entry && typeof entry.publicKey === "string" && (entry.keyId === undefined || entry.keyId === id))
+  );
+}
+
+/** Load the committed key set; a bad file is a usage error, not a verdict on the log. */
+function readPinnedKeys(file) {
+  let json;
+  try {
+    json = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    usage(`cannot read the pinned key set ${file}: ${error.message}`);
   }
-  return { baseUrl: baseUrl.replace(/\/+$/, ""), newFile: files[0], prevFile: files[1] };
+  if (!isKeySet(json)) usage(`${file} is not a pinned key set ({current, keys: {<keyId>: {publicKey}}})`);
+  return { ...json, label: "pinned" };
+}
+
+/** Every key the service publishes must be pinned, byte for byte. */
+function requireLiveMatchesPinned(live, pinned) {
+  for (const [keyId, entry] of Object.entries(live.keys)) {
+    const pinnedEntry = findKey(pinned, keyId);
+    if (!pinnedEntry) {
+      fail(
+        `the service publishes key ${keyId}, which is not in the pinned key set. ` +
+          "If this is a planned rotation, add it to the pinned file in a reviewed commit."
+      );
+    }
+    if (!entry || pinnedEntry.publicKey !== entry.publicKey) {
+      fail(`the service publishes key ${keyId} with a different public key from the pinned one`);
+    }
+  }
+  if (live.current !== undefined && !findKey(pinned, live.current)) {
+    fail(`the service's current key ${live.current} is not in the pinned key set`);
+  }
 }
 
 function readHead(file, label) {
@@ -214,14 +275,20 @@ function readHead(file, label) {
 }
 
 async function main() {
-  const { baseUrl, newFile, prevFile } = parseArgs(process.argv.slice(2));
+  const { baseUrl, pinnedFile, newFile, prevFile } = parseArgs(process.argv.slice(2));
+  const pinned = pinnedFile ? readPinnedKeys(pinnedFile) : null;
   const next = readHead(newFile, "new head");
   const prev = prevFile ? readHead(prevFile, "previous head") : null;
 
-  const { status, body: keys } = await getJson(`${baseUrl}/.well-known/public-keys.json`);
-  if (status !== 200 || !keys || typeof keys.keys !== "object" || keys.keys === null) {
+  const { status, body: live } = await getJson(`${baseUrl}/.well-known/public-keys.json`);
+  if (status !== 200 || !live || typeof live.keys !== "object" || live.keys === null) {
     fail(`could not fetch the published keys (HTTP ${status})`);
   }
+  if (pinned) {
+    requireLiveMatchesPinned(live, pinned);
+    console.log(`ok: the published key set matches the pinned keys in ${pinnedFile}`);
+  }
+  const keys = pinned ?? live;
 
   requireSignedHead(next, keys, `new head ${newFile}`);
   console.log(`ok: new head signature verifies (size ${next.size}, key ${next.keyId})`);
@@ -230,7 +297,7 @@ async function main() {
     console.log("no previous head given; skipping the consistency check");
     return;
   }
-  if (findKey(keys, prev.keyId)) {
+  if (pinned || findKey(keys, prev.keyId)) {
     requireSignedHead(prev, keys, `previous head ${prevFile}`);
     console.log(`ok: previous head signature verifies (size ${prev.size})`);
   } else {

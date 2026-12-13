@@ -6,10 +6,18 @@ name: Archive transparency log head
 # extension of an earlier one proves the log was rewritten.
 #
 # Before committing, scripts/verify-log-head.mjs checks the new head's
-# signature against the published keys and asks the service for an RFC 6962
-# consistency proof from the previously archived head. If either fails the job
-# fails and nothing is committed, so the red run itself is the alarm. The log
-# says whether a check failed or the service could not be reached at all.
+# signature against the keys pinned in src/lib/production-keys.json (not
+# whatever the live site serves), checks that the live key set publishes
+# nothing else, and asks the service for an RFC 6962 consistency proof from
+# the previously archived head. If any check fails the job fails and nothing
+# is committed, so the red run itself is the alarm. The log says whether a
+# check failed or the service could not be reached at all. A planned key
+# rotation therefore needs a reviewed commit to the pinned file first.
+#
+# The verified head is then timestamped by two public RFC 3161 timestamp
+# authorities (scripts/timestamp-log-head.sh), and the replies are committed
+# next to it as .tsr files: an anchor in time that does not rest on this
+# service's clock or on GitHub's commit dates.
 #
 # Set the repository variable CONTENTPROOF_BASE_URL (e.g. https://contentproof.app)
 # to enable it. Without it the job exits without doing anything.
@@ -49,7 +57,7 @@ jobs:
           cat "$new"
           echo
           status=0
-          node scripts/verify-log-head.mjs --base-url "$BASE_URL" "$new" ${previous:+"$previous"} || status=$?
+          node scripts/verify-log-head.mjs --base-url "$BASE_URL" --pinned-keys src/lib/production-keys.json "$new" ${previous:+"$previous"} || status=$?
           if [ "$status" -ne 0 ]; then
             # Nothing unverified is ever archived. Exit 3 means the service could
             # not be reached for the checks: an outage, not evidence of tampering.
@@ -59,6 +67,13 @@ jobs:
               echo "::error::Log head verification FAILED. Nothing archived."
             fi
             rm -f "$new"
+            exit 1
+          fi
+          # A reply that does not verify fails the job; an unreachable
+          # authority only warns, so an outage never costs the day's head.
+          if ! scripts/timestamp-log-head.sh "$new"; then
+            echo "::error::A timestamp reply did not verify. Nothing archived."
+            rm -f "$new" "${new%.json}".*.tsr
             exit 1
           fi
       - name: Commit

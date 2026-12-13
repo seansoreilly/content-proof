@@ -226,15 +226,46 @@ somewhere the service does not control: the workflow
 `.github/workflows/archive-log-head.yml` commits the head to this repository
 daily once the repository variable `CONTENTPROOF_BASE_URL` is set. Before
 committing, it runs `scripts/verify-log-head.mjs`, which checks the new head's
-signature against `/.well-known/public-keys.json` and fetches a consistency
-proof from the previously archived head; the job fails, and commits nothing,
-if either check fails or cannot be completed. Anyone can do the same with
-plain Node (18+, no dependencies); it exits 1 on a failed check and 3 when
-the service could not be reached:
+signature against the keys pinned in `src/lib/production-keys.json`, checks
+that the live `/.well-known/public-keys.json` publishes no key the pinned file
+does not hold byte for byte, and fetches a consistency proof from the
+previously archived head; the job fails, and commits nothing, if any check
+fails or cannot be completed. Pinning matters because the live key set comes
+from the same deployment that holds the signing key: whoever compromises one
+can swap the other, and a check against the live set would pass. With the pin,
+a key rotation is a reviewed commit to `src/lib/production-keys.json` (add the
+new key, keep the old one) made before the new key goes live, or the next
+archive run fails. Anyone can do the same with plain Node (18+, no
+dependencies); it exits 1 on a failed check, 2 on bad arguments and 3 when the
+service could not be reached:
 
 ```bash
-node scripts/verify-log-head.mjs --base-url https://contentproof.app new-head.json [previous-head.json]
+node scripts/verify-log-head.mjs --base-url https://www.contentproof.app \
+  --pinned-keys src/lib/production-keys.json new-head.json [previous-head.json]
 ```
+
+Without `--pinned-keys` it trusts the live key set, which is fine for a
+one-off check but not for an archive.
+
+Each archived head is also timestamped by two public RFC 3161 timestamp
+authorities, DigiCert and Sectigo (`scripts/timestamp-log-head.sh`), and their
+signed replies are committed next to it as `log-heads/<stamp>.<tsa>.tsr`. A
+reply proves the head file existed no later than the authority's signing time,
+on a clock neither this service nor GitHub controls. A reply that does not
+verify fails the job; an authority that cannot be reached only warns, so an
+outage never costs a day's head. Heads archived before 2026-12-13 have no
+replies: the anchor starts there and is not backdated. To check them with
+plain OpenSSL:
+
+```bash
+scripts/timestamp-log-head.sh --verify log-heads/<stamp>.json
+# or, per reply:
+openssl ts -verify -data log-heads/<stamp>.json -in log-heads/<stamp>.digicert.tsr \
+  -CAfile /etc/ssl/certs/ca-certificates.crt
+```
+
+Once an authority's signing certificate has expired, add
+`-attime <unix seconds of the reply>` to check it as of the signing time.
 
 What it does not give you: proof that the account holder asked for the
 record. See `documentation/adr/0001-per-user-keys-and-sigstore.md` for the
