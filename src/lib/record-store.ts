@@ -1,14 +1,21 @@
 import type { Redis } from "@upstash/redis";
-import { isSignatureString, parseRecordObject, type SignatureRecord } from "@/lib/record";
+import { RECORD_VERSION_DKIM, isSignatureString, parseRecordObject, type SignatureRecord } from "@/lib/record";
 
 /**
  * Lookup store for issued records, keyed by signature, so /sig/<signature>
  * can show a record from its signature alone. Unlike the transparency log
  * (log-store.ts) this is a cache with a TTL, not an audit trail.
  *
- * Every record is also indexed by its (lowercased) email, so the account page
- * can list what an account has signed without scanning the whole log.
+ * Every record signed by a signed-in account is also indexed by its
+ * (lowercased) email, so the account page can list what an account has signed
+ * without scanning the whole log. Version 4 (DKIM email) records are not: their
+ * email is an email's From address, not a signed-in account, and they must not
+ * appear as, or be mistaken for, something that account signed.
  */
+export function isAccountRecord(record: SignatureRecord): boolean {
+  return record.v !== RECORD_VERSION_DKIM;
+}
+
 export interface RecordStore {
   /** Store the record and add it to its account's index, as one step. */
   put(record: SignatureRecord): Promise<void>;
@@ -127,6 +134,7 @@ export function createMemoryRecordStore(now: () => number = () => Date.now()): R
   return {
     async put(record) {
       records.set(record.s, { record, expiresAt: now() + RECORD_TTL_SECONDS * 1000 });
+      if (!isAccountRecord(record)) return;
       const key = record.e.toLowerCase();
       let index = byEmail.get(key);
       if (!index) byEmail.set(key, (index = new Map()));
@@ -170,6 +178,10 @@ const LIST_MAX_BATCHES = 5;
 export function createRedisRecordStore(redis: Redis): RecordStore {
   return {
     async put(record) {
+      if (!isAccountRecord(record)) {
+        await redis.set(`${RECORD_PREFIX}${record.s}`, JSON.stringify(record), { ex: RECORD_TTL_SECONDS });
+        return;
+      }
       const indexKey = emailIndexKey(record.e);
       // One MULTI/EXEC, so a record is never stored without its index entry or
       // the reverse. The index itself expires a year after the account's last

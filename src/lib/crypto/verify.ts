@@ -7,6 +7,7 @@ import {
   type PublicKeysJson,
 } from "@/lib/keyset";
 import {
+  RECORD_VERSION_DKIM,
   RECORD_VERSION_USER_SIGNED,
   buildSignedMessage,
   hashB64urlToHex,
@@ -34,6 +35,8 @@ export interface VerificationResult {
   userSigned?: boolean;
   /** The account holder's raw public key (base64url) when userSigned. */
   userKey?: string;
+  /** For a version 4 record: the DKIM details the service checked the email against. */
+  dkim?: { domain: string; selector: string; keyFingerprint: string };
   reason?: VerificationFailure;
 }
 
@@ -138,6 +141,14 @@ export function verifyRecord(
     return { ok: false, reason: "hash-mismatch" };
   }
 
+  if (record.v === RECORD_VERSION_DKIM && record.d && record.ds && record.dk) {
+    return {
+      ok: true,
+      keyId: record.k,
+      userSigned: false,
+      dkim: { domain: record.d, selector: record.ds, keyFingerprint: record.dk },
+    };
+  }
   return userSigned && record.u
     ? { ok: true, keyId: record.k, userSigned: true, userKey: record.u }
     : { ok: true, keyId: record.k, userSigned: false };

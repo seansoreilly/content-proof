@@ -1,4 +1,5 @@
 import { Redis } from "@upstash/redis";
+import { createMemoryDkimStore, createRedisDkimStore, type DkimStore } from "@/lib/dkim-store";
 import { createMemoryLogStore, createRedisLogStore, type LogStore } from "@/lib/log-store";
 import { createMemoryStore, createRedisCounterStore, type CounterStore } from "@/lib/rate-limit";
 import { createMemoryRecordStore, createRedisRecordStore, type RecordStore } from "@/lib/record-store";
@@ -34,6 +35,7 @@ interface MemoryStores {
   records: RecordStore;
   log: LogStore;
   userKeys: UserKeyRegistry;
+  dkim: DkimStore;
 }
 const memoryKey = "__contentproofMemoryStores" as const;
 const globalStores = globalThis as typeof globalThis & { [memoryKey]?: MemoryStores };
@@ -44,14 +46,17 @@ const memory: MemoryStores =
     records: createMemoryRecordStore(),
     log: createMemoryLogStore(),
     userKeys: createMemoryUserKeyRegistry(),
+    dkim: createMemoryDkimStore(),
   });
 // A holder created by an older bundle (before hot reload added a store) lacks the newer fields.
 memory.userKeys ??= createMemoryUserKeyRegistry();
+memory.dkim ??= createMemoryDkimStore();
 
 let redisCounters: CounterStore | null = null;
 let redisRecords: RecordStore | null = null;
 let redisLog: LogStore | null = null;
 let redisUserKeys: UserKeyRegistry | null = null;
+let redisDkim: DkimStore | null = null;
 
 export function getCounterStore(): CounterStore {
   const redis = getRedis();
@@ -118,4 +123,13 @@ export function getUserKeyRegistry(): UserKeyRegistry {
   if (!redis) return memory.userKeys;
   if (!redisUserKeys) redisUserKeys = createRedisUserKeyRegistry(redis);
   return redisUserKeys;
+}
+
+/** DKIM email attestations: one record per email, and every DKIM key used. */
+export function getDkimStore(): DkimStore {
+  const redis = getRedis();
+  warnIfEphemeral(redis);
+  if (!redis) return memory.dkim;
+  if (!redisDkim) redisDkim = createRedisDkimStore(redis);
+  return redisDkim;
 }

@@ -91,6 +91,13 @@ export default function Landing({
       {isHydrated && !isSignedIn && (
         <p className="mt-3 text-sm text-mute">Sign in to sign a file.</p>
       )}
+      <p className="mt-3 text-sm text-mute">
+        Or{" "}
+        <a className="underline" href="/attest">
+          attest a file with an email from your organisation&apos;s domain
+        </a>
+        , with no account.
+      </p>
 
       <div className="mt-16 flex max-w-[60ch] flex-col gap-8 text-left">
         {POINTS.map((p) => (

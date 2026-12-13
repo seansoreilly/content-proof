@@ -19,6 +19,10 @@ discussion to fold in new terms.
 | **Record version** | The format number leading the payload: 2 for service attestation only, 3 for account holder signature plus countersignature. | Format version, payload version |
 | **Version 2 record** | A record carrying only the service signature, issued when the browser cannot hold an Ed25519 key. | Service-only record, fallback record, basic record |
 | **Version 3 record** | A record carrying the account holder signature and the service countersignature over it. | User-signed record, countersigned record, full record |
+| **Version 4 record** | A record issued from a DKIM-signed email: the service attests that an email from the named domain carried the hash, with no account involved. | Email record, DKIM record, domain-signed record |
+| **Attestation email** | The email, sent from an organisation's address to the attest address, whose signed Subject is `contentproof-sign: <hash hex>`. | Signing email, proof email |
+| **Attest address** | The address an attestation email must be sent to (To or Cc), so that a reply echoing a hash elsewhere cannot count. | Inbox, notary address |
+| **DKIM key fingerprint** | base64url SHA-256 of the DKIM public key bytes an attestation email verified with; the `dk` field, and the key's name in the archive. | DKIM key id, selector (the selector names the DNS record, not the key) |
 | **Legacy record** | A record from before the tilde format, carried as base64url JSON in a `?data=` query string, accepted only when its key is a published key. | Older record, old QR, v1 |
 | **Payload** | The tilde-separated, URL-safe encoding of a record that travels in the verification URL fragment. | Record (when the string is meant), QR data, token |
 | **Verification URL** | The `https://<host>/verify#P=<payload>` link that opens the verifier with the payload never reaching the server. | QR link, verify link, share URL |

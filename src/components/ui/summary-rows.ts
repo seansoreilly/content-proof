@@ -42,15 +42,21 @@ export function buildSummaryRows(
     rows.push({ label: "File SHA-256", value: hashToHex(record.h), mono: true });
   }
   rows.push({ label: "Service key id", value: record.k, mono: true });
-  rows.push(
-    record.u !== undefined
-      ? { label: "Account holder's key", value: record.u, mono: true }
-      : {
-          label: "Account holder's key",
-          value: "none, service attestation only",
-          mono: false,
-        },
-  );
+  if (record.d !== undefined) {
+    // Version 4: the email's DKIM signature stands where an account key would.
+    rows.push({ label: "Email signed by (DKIM)", value: `${record.d} (selector ${record.ds ?? "?"})`, mono: false });
+    rows.push({ label: "DKIM key", value: record.dk ?? "", mono: true });
+  } else {
+    rows.push(
+      record.u !== undefined
+        ? { label: "Account holder's key", value: record.u, mono: true }
+        : {
+            label: "Account holder's key",
+            value: "none, service attestation only",
+            mono: false,
+          },
+    );
+  }
   if (logIndex !== undefined) {
     rows.push({
       label: "Log entry",
