@@ -2,6 +2,7 @@ import { signDkimAttestation } from "@/lib/crypto/ed25519";
 import { MAX_ATTEST_EMAIL_BYTES, verifyDkimAttestation } from "@/lib/dkim-attest";
 import { getDkimAttestAddress, getDkimResolver } from "@/lib/dkim-config";
 import { jsonResponse, publicOptions, publicRoute } from "@/lib/public-route";
+import type { SignatureRecord } from "@/lib/record";
 import { getDkimStore, getLogStore, getRecordStore } from "@/lib/redis";
 
 /**
@@ -18,6 +19,19 @@ import { getDkimStore, getLogStore, getRecordStore } from "@/lib/redis";
  * organisation rotates its key.
  */
 export const dynamic = "force-dynamic";
+
+/** The record's log index, appending it (and storing it) first if it is not in the log yet. Null on failure. */
+async function logOnce(record: SignatureRecord): Promise<number | null> {
+  try {
+    const existing = await getLogStore().indexOf(record.s);
+    if (existing !== null) return existing;
+    await getRecordStore().put(record);
+    return await getLogStore().append(record);
+  } catch (storeError) {
+    console.error("[attest/dkim] record NOT persisted / not in transparency log", storeError);
+    return null;
+  }
+}
 
 export const OPTIONS = publicOptions(["POST"]);
 
@@ -65,22 +79,26 @@ export const POST: (request: Request) => Promise<Response> = publicRoute(
     const record = signDkimAttestation(attestation.hashHex, attestation, now);
 
     const dkimStore = getDkimStore();
-    // Fails closed: without the claim, one email could mint many records.
-    let earlier;
+    // Fails closed: without the claims, one email could mint many records.
+    // Every usable signature is claimed, so dropping one of them from the
+    // email cannot make it look new.
+    let earlier: SignatureRecord | null = null;
     try {
-      earlier = await dkimStore.claimSignature(attestation.signatureId, record);
+      for (const signatureId of attestation.signatureIds) {
+        earlier = await dkimStore.claimSignature(signatureId, earlier ?? record);
+        if (earlier) break;
+      }
     } catch (error) {
       console.error("[attest/dkim] claim store unavailable", error);
       return jsonResponse({ error: "unavailable", message: "Attestation storage unavailable" }, 503);
     }
     if (earlier) {
-      const logIndex = await getLogStore()
-        .indexOf(earlier.s)
-        .catch(() => null);
+      // The first upload may have claimed the email and then failed to log
+      // the record; finish that now rather than leave it out of the log.
+      const logIndex = await logOnce(earlier);
       return jsonResponse({ record: earlier, logIndex, logged: logIndex !== null, replay: true }, 200);
     }
 
-    let logIndex: number | null = null;
     try {
       await dkimStore.archiveKey(attestation.keyFingerprint, {
         domain: attestation.domain,
@@ -88,11 +106,10 @@ export const POST: (request: Request) => Promise<Response> = publicRoute(
         keyRecord: attestation.keyRecord,
         firstSeen: now,
       });
-      await getRecordStore().put(record);
-      logIndex = await getLogStore().append(record);
-    } catch (storeError) {
-      console.error("[attest/dkim] record NOT persisted / not in transparency log", storeError);
+    } catch (archiveError) {
+      console.error("[attest/dkim] DKIM key NOT archived", archiveError);
     }
+    const logIndex = await logOnce(record);
     return jsonResponse({ record, logIndex, logged: logIndex !== null, replay: false }, 200);
   }
 );

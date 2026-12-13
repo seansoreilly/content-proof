@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { stubServerKeys } from "@/test/fixtures";
 
 const HASH = "cd".repeat(32);
@@ -41,5 +42,21 @@ describe("version 4 (DKIM email) signing and verification", () => {
     expect(() => signDkimAttestation(HASH, { ...DKIM, domain: "Example.com" })).toThrow();
     expect(() => signDkimAttestation(HASH, { ...DKIM, selector: "a~b" })).toThrow();
     expect(() => signDkimAttestation(HASH, { ...DKIM, keyFingerprint: "x" })).toThrow();
+  });
+
+  it("verifies a record built by hand from the documented layout, not by the app's encoder", async () => {
+    const pair = stubServerKeys();
+    const { decodeRecord } = await import("@/lib/record");
+    const { verifyRecord } = await import("@/lib/crypto/verify");
+    const { buildPublicKeysJson } = await import("@/lib/keys");
+    const keyId = createHash("sha256").update(Buffer.from(pair.publicKeyBase64, "base64")).digest("base64url").slice(0, 16);
+    const t = 1_765_000_000_000;
+    const dk = "F".repeat(43);
+    const s = pair.signHex(`contentproof-dkim/v1:${HASH}:jane@example.com:${t}:example.com:s2026:${dk}`);
+    const h = Buffer.from(HASH, "hex").toString("base64url");
+    const wire = `4~${keyId}~${h}~jane%40example.com~${t}~${s}~example.com~s2026~${dk}`;
+    const record = decodeRecord(wire);
+    if (!record) throw new Error("the hand-built payload did not decode");
+    expect(verifyRecord(record, HASH, buildPublicKeysJson())).toMatchObject({ ok: true, dkim: { domain: "example.com" } });
   });
 });

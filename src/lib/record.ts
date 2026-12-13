@@ -85,6 +85,11 @@ const DKIM_SELECTOR_RE = /^(?=.{1,128}$)[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?(
 
 export const DKIM_SERVICE_MESSAGE_PREFIX = "contentproof-dkim/v1";
 
+/** An address a record can carry: has an @, at most 320 characters, no spaces or control characters. */
+export function isRecordEmail(value: unknown): value is string {
+  return typeof value === "string" && value.includes("@") && value.length <= 320 && !CONTROL_OR_SPACE_RE.test(value);
+}
+
 export function isDkimDomain(value: unknown): value is string {
   return typeof value === "string" && DKIM_DOMAIN_RE.test(value);
 }
@@ -205,7 +210,7 @@ export function parseRecordObject(input: unknown): SignatureRecord | null {
     v === null ||
     typeof o.k !== "string" || !KEY_ID_RE.test(o.k) ||
     typeof o.h !== "string" || !B64_32_RE.test(o.h) ||
-    typeof o.e !== "string" || !o.e.includes("@") || o.e.length > 320 || CONTROL_OR_SPACE_RE.test(o.e) ||
+    !isRecordEmail(o.e) ||
     typeof t !== "number" || !Number.isSafeInteger(t) || t <= 0 ||
     !isSignatureString(o.s)
   ) {

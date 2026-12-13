@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { stubServerKeys } from "@/test/fixtures";
-import { buildMessage, fakeResolver, makeDkimKey, signMessage } from "@/test/dkim-mail";
+import { buildMessage, fakeResolver, makeDkimKey, signatureHeader, signMessage } from "@/test/dkim-mail";
+import { verifyInclusionProof, type InclusionProofResponse } from "@/lib/log-verify";
+import { parsePublicKeysJson } from "@/lib/keyset";
 import { createMemoryStore } from "@/lib/rate-limit";
 import { createMemoryLogStore } from "@/lib/log-store";
 import { createMemoryRecordStore } from "@/lib/record-store";
@@ -11,7 +13,8 @@ import { decodeRecord, encodeRecord, hashB64urlToHex, type SignatureRecord } fro
 const ATTEST = "attest@contentproof.test";
 const HASH = "9f".repeat(32);
 const key = makeDkimKey();
-const resolver = fakeResolver([key]);
+const secondKey = makeDkimKey("example.com", "s2027");
+const resolver = fakeResolver([key, secondKey]);
 
 let records = createMemoryRecordStore();
 let log = createMemoryLogStore();
@@ -34,6 +37,8 @@ async function load() {
   return {
     attest: await import("@/app/api/attest/dkim/route"),
     keys: await import("@/app/api/dkim-keys/[fingerprint]/route"),
+    proof: await import("@/app/api/log/proof/route"),
+    wellKnown: await import("@/app/.well-known/public-keys.json/route"),
     verify: await import("@/lib/crypto/verify"),
     keyset: await import("@/lib/keys"),
   };
@@ -85,6 +90,40 @@ describe("POST /api/attest/dkim", () => {
     expect(again.status).toBe(200);
     expect(await again.json()).toMatchObject({ record: first.record, logIndex: 0, logged: true, replay: true });
     expect(await log.size()).toBe(1);
+  });
+
+  it("treats a dual-signed email with one signature removed as the same email", async () => {
+    const { attest } = await load();
+    const message = buildMessage({ subject: `contentproof-sign: ${HASH}` });
+    const a = await signatureHeader(message, key);
+    const b = await signatureHeader(message, secondKey);
+    const first = (await (await attest.POST(post(`${a}${b}${message}`))).json()) as { record: SignatureRecord };
+    const onlyB = await attest.POST(post(`${b}${message}`));
+    expect(await onlyB.json()).toMatchObject({ record: first.record, replay: true });
+    expect(await log.size()).toBe(1);
+  });
+
+  it("logs a record whose first upload failed to reach the log when the email is uploaded again", async () => {
+    const { attest } = await load();
+    const raw = await signMessage(buildMessage({ subject: `contentproof-sign: ${HASH}` }), key);
+    const realAppend = log.append.bind(log);
+    log.append = async () => {
+      throw new Error("log down");
+    };
+    const first = (await (await attest.POST(post(raw))).json()) as { record: SignatureRecord; logged: boolean };
+    expect(first.logged).toBe(false);
+    log.append = realAppend;
+    expect(await (await attest.POST(post(raw))).json()).toMatchObject({ record: first.record, logIndex: 0, logged: true, replay: true });
+  });
+
+  it("puts the version 4 record in the transparency log with a verifiable inclusion proof", async () => {
+    const { attest, proof, wellKnown } = await load();
+    const raw = await signMessage(buildMessage({ subject: `contentproof-sign: ${HASH}` }), key);
+    const { record } = (await (await attest.POST(post(raw))).json()) as { record: SignatureRecord };
+    const keys = parsePublicKeysJson(await (await wellKnown.GET()).json());
+    if (!keys) throw new Error("key set did not parse");
+    const res = await proof.GET(new Request(`http://localhost/api/log/proof?signature=${record.s}`));
+    expect(verifyInclusionProof(record, (await res.json()) as InclusionProofResponse, keys)).toBe(true);
   });
 
   it("archives the DKIM key and serves it by fingerprint", async () => {

@@ -36,16 +36,20 @@ Add record version 4, issued by `POST /api/attest/dkim` from an uploaded
 - The service signs `contentproof-dkim/v1:<hash>:<email>:<t>:<d>:<ds>:<dk>`.
   The prefix keeps it from ever equalling a version 2 or 3 statement.
 
-`src/lib/dkim-attest.ts` accepts an email only when every one of these holds,
-each read from what the DKIM signature covers:
+`src/lib/dkim-attest.ts` accepts an email only when every one of these holds.
+Rules 1 to 4 are read from what the DKIM signature covers, so nobody can
+change them after sending; rule 5 is read from the raw headers and only
+catches mistakes, since an uploader can delete an unsigned header:
 
 1. A DKIM signature passes and is aligned with the From domain (a mailing
    service's own signature vouches for the service, not its customers). Not
    from a testing key (`t=y`), not expired, not rsa-sha1, not limited by `l=`.
 2. That signature covers From, Subject, and To or Cc.
 3. The signed Subject is exactly `contentproof-sign: <sha-256 hex>`.
-4. The signed To or Cc contains the attest address
-   (`CONTENTPROOF_DKIM_ATTEST_ADDRESS`, default `attest@contentproof.app`).
+4. The signed To or Cc has the attest address
+   (`CONTENTPROOF_DKIM_ATTEST_ADDRESS`, default `attest@contentproof.app`) as
+   an actual recipient, parsed as an address list: an address inside a
+   display name or a comment does not count.
 5. One From and one Subject, and not an automatic reply (`Auto-Submitted`).
 
 Rules 3 and 4 defeat the obvious forgery: getting an organisation's
@@ -53,8 +57,11 @@ auto-responder or helpdesk to echo an attacker's hash back in a reply that
 the organisation DKIM-signs. Such a reply is addressed to the attacker and
 its Subject starts "Re:" or similar.
 
-One email gives one record: the DKIM signature is claimed in Redis (`NX`),
-and uploading the same email again returns the first record unchanged. The
+One email gives one record: every usable DKIM signature on it is claimed in
+Redis (`NX`), keyed by SHA-256 of the signature bytes, so re-folding the
+header or deleting one of two signatures does not make it look new. Uploading
+the same email again returns the first record unchanged, and appends it to the
+log then if the first upload could not. The
 DKIM key record is archived permanently by fingerprint and served at
 `/api/dkim-keys/<dk>`, because organisations rotate DKIM keys and remove old
 ones from DNS. Version 4 records are not indexed by email: the address is not
@@ -88,6 +95,17 @@ ContentProof's own signature and transparency log still carry the weight of
   to have checked it, as with versions 2 and 3.
 - `mailauth` (postalsys) is a new server-only dependency. It must never be
   imported by `src/lib/verifier` or a client component.
+
+## Known gaps
+
+- Mailing-list reflection. A group at the domain that accepts posts from
+  outsiders and re-sends them with the domain in From (Google Groups and
+  similar rewrite From for DMARC) will DKIM-sign an attacker's Subject and Cc
+  under the domain. Rules 3 and 4 do not stop it. A domain with such a group
+  can be impersonated this way; the record cannot tell.
+- Claims on a dual-signed email are made one signature at a time. Two
+  concurrent uploads of differently trimmed copies of one email could each
+  get a record.
 
 ## Not done
 

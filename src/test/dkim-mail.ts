@@ -72,13 +72,22 @@ export function buildMessage({
   return `${headers.join("\r\n")}\r\n\r\n${body}`;
 }
 
+export interface SignOptions {
+  headerList?: string[];
+  algorithm?: string;
+  maxBodyLength?: number;
+  expires?: Date;
+}
+
 /** Prepend a DKIM-Signature made with `key`. */
-export async function signMessage(
-  message: string,
-  key: TestDkimKey,
-  options: { headerList?: string[]; algorithm?: string; maxBodyLength?: number } = {}
-): Promise<string> {
+export async function signMessage(message: string, key: TestDkimKey, options: SignOptions = {}): Promise<string> {
+  return `${await signatureHeader(message, key, options)}${message}`;
+}
+
+/** Just the DKIM-Signature header `key` would add to `message`, so tests can combine or drop signatures. */
+export async function signatureHeader(message: string, key: TestDkimKey, options: SignOptions = {}): Promise<string> {
   const result = await dkimSign(message, {
+    ...(options.expires ? { expires: options.expires } : {}),
     signatureData: [
       {
         signingDomain: key.domain,
@@ -90,5 +99,5 @@ export async function signMessage(
       },
     ],
   });
-  return `${result.signatures}${message}`;
+  return result.signatures;
 }

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { verifyDkimAttestation, MAX_ATTEST_EMAIL_BYTES } from "@/lib/dkim-attest";
-import { buildMessage, fakeResolver, makeDkimKey, signMessage } from "@/test/dkim-mail";
+import { buildMessage, fakeResolver, makeDkimKey, signatureHeader, signMessage } from "@/test/dkim-mail";
 
 const ATTEST = "attest@contentproof.test";
 const HASH = "0123456789abcdef".repeat(4);
@@ -29,7 +29,7 @@ describe("verifyDkimAttestation", () => {
     });
     if (result.ok) {
       expect(result.attestation.keyRecord).toContain(key.publicKeyB64);
-      expect(result.attestation.signatureId).toMatch(/^[0-9a-f]{64}$/);
+      expect(result.attestation.signatureIds).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/)]);
     }
   });
 
@@ -88,6 +88,64 @@ describe("verifyDkimAttestation", () => {
       key
     );
     expect(await check(lookalike)).toMatchObject({ ok: false, error: "not-addressed" });
+  });
+
+  it("does not count the attest address in a display name or comment", async () => {
+    // What an auto-reply to an attacker who chose their own display name looks like.
+    for (const to of [`"${ATTEST}" <mallory@evil.example>`, `mallory@evil.example (${ATTEST})`]) {
+      const raw = await signMessage(buildMessage({ subject: `contentproof-sign: ${HASH}`, to, cc: "" }), key);
+      expect(await check(raw), to).toMatchObject({ ok: false, error: "not-addressed" });
+    }
+    const group = await signMessage(
+      buildMessage({ subject: `contentproof-sign: ${HASH}`, to: `Records: ${ATTEST}, other@example.net;`, cc: "" }),
+      key
+    );
+    expect(await check(group)).toMatchObject({ ok: true });
+  });
+
+  it("accepts a Subject folded across lines, as real mailers fold long ones", async () => {
+    const raw = await signMessage(buildMessage({ subject: `contentproof-sign:\r\n ${HASH}` }), key);
+    expect(await check(raw)).toMatchObject({ ok: true, attestation: { hashHex: HASH } });
+  });
+
+  it("rejects a signature checked after its x= expiry", async () => {
+    const raw = await signMessage(buildMessage({ subject: `contentproof-sign: ${HASH}` }), key, {
+      expires: new Date(Date.now() + 60_000),
+    });
+    expect(await check(raw)).toMatchObject({ ok: true });
+    const later = await verifyDkimAttestation(Buffer.from(raw), {
+      attestAddress: ATTEST,
+      resolver,
+      now: new Date(Date.now() + 3_600_000),
+    });
+    expect(later).toMatchObject({ ok: false, error: "no-valid-signature" });
+  });
+
+  it("refuses a From address a record cannot carry, instead of failing to sign", async () => {
+    const raw = await signMessage(
+      buildMessage({ from: '"Jane" <"jane doe"@example.com>', subject: `contentproof-sign: ${HASH}` }),
+      key
+    );
+    expect(await check(raw)).toMatchObject({ ok: false, error: "unsupported-address" });
+  });
+
+  it("reports every usable signature, unaffected by re-folding, so one email is one record", async () => {
+    const second = { ...makeDkimKey("example.com", "s2027") };
+    const both = fakeResolver([key, second]);
+    const message = buildMessage({ subject: `contentproof-sign: ${HASH}` });
+    const a = await signatureHeader(message, key);
+    const b = await signatureHeader(message, second);
+    const dual = await verifyDkimAttestation(Buffer.from(`${a}${b}${message}`), { attestAddress: ATTEST, resolver: both });
+    const onlyB = await verifyDkimAttestation(Buffer.from(`${b}${message}`), { attestAddress: ATTEST, resolver: both });
+    if (!dual.ok || !onlyB.ok) throw new Error("expected both to pass");
+    expect(dual.attestation.signatureIds).toHaveLength(2);
+    expect(dual.attestation.signatureIds).toContain(onlyB.attestation.signatureIds[0]);
+    // Re-folding b= (extra whitespace inside the base64) is the same signature.
+    const refolded = a.replace(/b=([A-Za-z0-9+/]{10})/, "b=$1\r\n\t ");
+    expect(refolded).not.toBe(a);
+    const again = await verifyDkimAttestation(Buffer.from(`${refolded}${message}`), { attestAddress: ATTEST, resolver: both });
+    if (!again.ok) throw new Error(`expected a pass, got ${again.error}`);
+    expect(again.attestation.signatureIds).toEqual([dual.attestation.signatureIds[0]]);
   });
 
   it("rejects automatic replies", async () => {

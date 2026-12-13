@@ -1,22 +1,25 @@
 import { createHash } from "node:crypto";
 import { dkimVerify } from "mailauth";
-import { isDkimDomain, isDkimSelector } from "@/lib/record";
+import addressparser from "nodemailer/lib/addressparser";
+import { isDkimDomain, isDkimSelector, isRecordEmail } from "@/lib/record";
 
 /**
  * Check an email as an organisation's attestation of a file hash, by DKIM.
  * Server-only (mailauth and node:crypto); never import it from the verifier
  * or the browser. See documentation/adr/0003-dkim-email-attestation.md.
  *
- * The email counts only if all of these hold, each read from what the DKIM
- * signature actually covers:
+ * The email counts only if all of these hold. The first four are read from
+ * what the DKIM signature covers, so nobody can change them after sending:
  *  - a DKIM signature passes, is aligned with the From domain (so a mailing
  *    service's own signature does not vouch for its customers' domains), and
  *    is not from a testing key, expired, rsa-sha1 or body-length limited (l=);
  *  - that signature covers From, Subject, and To or Cc;
  *  - the signed Subject is exactly `contentproof-sign: <sha-256 hex>`;
- *  - the signed To or Cc includes the attest address;
- *  - the message has one From, one Subject, at most one To and one Cc, and is
- *    not an automatic reply (Auto-Submitted).
+ *  - the signed To or Cc has the attest address as an actual recipient (an
+ *    address in a display name or comment does not count);
+ *  - one From and one Subject, at most one To and one Cc, and not an
+ *    automatic reply (Auto-Submitted). These are read from the raw headers
+ *    and only catch mistakes: an uploader can delete an unsigned header.
  *
  * The attest-address and exact-subject rules defeat the obvious forgery:
  * getting an organisation's auto-responder or helpdesk to echo an attacker's
@@ -33,7 +36,6 @@ export const MAX_ATTEST_EMAIL_BYTES = 256 * 1024;
 const MAX_SIGNATURES = 5;
 const SUBJECT_MARKER_RE = /^\s*contentproof-sign:\s*([0-9a-f]{64})\s*$/i;
 const KEY_TAG_RE = /(?:^|;)\s*p=([^;]*)/i;
-const ADDR_SPEC_RE = /[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+/g;
 
 export type DnsTxtResolver = (name: string, rrtype: string) => Promise<string[][] | string[]>;
 
@@ -50,8 +52,11 @@ export interface DkimAttestation {
   keyFingerprint: string;
   /** The DKIM key record as looked up, kept so the email can be re-checked after the key rotates. */
   keyRecord: string;
-  /** Hex SHA-256 of the DKIM signature value: one email, one record. */
-  signatureId: string;
+  /**
+   * Hex SHA-256 of each usable DKIM signature's `b=` bytes. All are claimed,
+   * so removing one of two signatures cannot make the email look new.
+   */
+  signatureIds: string[];
 }
 
 export type DkimAttestError =
@@ -62,6 +67,7 @@ export type DkimAttestError =
   | "no-valid-signature"
   | "not-aligned"
   | "unsupported-domain"
+  | "unsupported-address"
   | "headers-not-signed"
   | "no-marker"
   | "not-addressed";
@@ -76,6 +82,7 @@ export const DKIM_ATTEST_ERROR_MESSAGES: Record<DkimAttestError, string> = {
     "No valid DKIM signature was found. Use the copy a recipient received (a Sent-folder copy is usually unsigned), and do not edit it.",
   "not-aligned": "The email is DKIM-signed, but not by the domain in its From address.",
   "unsupported-domain": "The signing domain or selector is not in a form ContentProof can record.",
+  "unsupported-address": "The From address is not in a form ContentProof can record.",
   "headers-not-signed": "The DKIM signature does not cover the From, Subject and To or Cc headers.",
   "no-marker": "The subject must be exactly “contentproof-sign: <file hash>”, with nothing before or after it.",
   "not-addressed": "The email was not sent to the ContentProof attest address (in To or Cc).",
@@ -124,8 +131,9 @@ function messageHeaderFields(raw: string): HeaderField[] | null {
   return parseHeaderFields(raw.slice(0, end).split(/\r?\n/));
 }
 
+/** The actual recipient addresses of an address-list header, lowercase; names and comments are ignored. */
 function addresses(value: string): string[] {
-  return (value.match(ADDR_SPEC_RE) ?? []).map((address) => address.toLowerCase());
+  return addressparser(value, { flatten: true }).map((mailbox) => mailbox.address.toLowerCase());
 }
 
 /** base64url SHA-256 of the key bytes in a DKIM key record's p= tag, or null. */
@@ -173,7 +181,8 @@ export async function verifyDkimAttestation(raw: Buffer, options: DkimAttestOpti
   if (verified.headerFrom.length !== 1) return failure("duplicate-header");
 
   const passing = verified.results.filter((result) => result.status.result === "pass");
-  const chosen = passing.find(isUsable);
+  const usable = passing.filter(isUsable);
+  const chosen = usable[0];
   if (!chosen) {
     return failure(passing.some((result) => !result.status.aligned) ? "not-aligned" : "no-valid-signature");
   }
@@ -196,20 +205,26 @@ export async function verifyDkimAttestation(raw: Buffer, options: DkimAttestOpti
   const attestAddress = options.attestAddress.toLowerCase();
   if (!recipients.some((field) => addresses(field.value).includes(attestAddress))) return failure("not-addressed");
 
-  const signatureId = /^[0-9a-f]{64}$/.test(chosen.id ?? "")
-    ? (chosen.id as string)
-    : createHash("sha256").update(chosen.signature ?? "").digest("hex");
+  const email = verified.headerFrom[0].toLowerCase();
+  if (!isRecordEmail(email)) return failure("unsupported-address");
+
+  // mailauth's id is SHA-256 of the decoded b= bytes, so re-folding the header cannot change it.
+  const signatureIds = usable.map((result) =>
+    /^[0-9a-f]{64}$/.test(result.id ?? "")
+      ? (result.id as string)
+      : createHash("sha256").update(Buffer.from((result.signature ?? "").replace(/\s+/g, ""), "base64")).digest("hex")
+  );
 
   return {
     ok: true,
     attestation: {
       hashHex: marker[1].toLowerCase(),
-      email: verified.headerFrom[0].toLowerCase(),
+      email,
       domain,
       selector,
       keyFingerprint,
       keyRecord,
-      signatureId,
+      signatureIds,
     },
   };
 }

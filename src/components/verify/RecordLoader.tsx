@@ -14,6 +14,8 @@ import { DisplayEmail, TimeText } from "./DisplayEmail";
 const UNVERIFIED_LABELS: Readonly<Record<string, string>> = {
   "Attested for": "Claims to be for",
   "Account holder's key": "Claims account holder's key",
+  "Email signed by (DKIM)": "Claims email signed by (DKIM)",
+  "DKIM key": "Claims DKIM key",
 };
 
 /**
