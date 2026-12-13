@@ -51,6 +51,9 @@
   "overrides": {
     "next": {
       "postcss": "$postcss"
+    },
+    "@tailwindcss/typography": {
+      "postcss-selector-parser": "^6.1.5"
     }
   }
 }
