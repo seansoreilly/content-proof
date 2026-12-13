@@ -426,8 +426,18 @@ To switch an existing deployment over, either import the current key
 (`vercel kms import <name> --key <pem>`, with the PKCS#8 key converted to
 PEM), which keeps the key id and `production-keys.json` unchanged but keeps a
 key that has already lived in the environment, or create a fresh EdDSA
-issuer (`vercel kms create <name> --algorithm EdDSA`) and rotate: publish its
-public key as `ED25519_PUBLIC_KEY`, move the old one into
+issuer and rotate. (The CLI docs list `EdDSA` among the algorithms; that
+`vercel kms create <name> --algorithm EdDSA` accepts it is unverified, so
+check before relying on it. Generating a key locally and importing it works
+either way, at the cost of the key existing outside KMS once.) To rotate,
+publish the issuer's public key as `ED25519_PUBLIC_KEY`. Its JWKS entry gives
+the raw key as base64url `x`; the SPKI form this app expects is
+
+```bash
+node -e 'console.log(Buffer.concat([Buffer.from("302a300506032b6570032100","hex"),Buffer.from(process.argv[1],"base64url")]).toString("base64"))' <x>
+```
+
+Then move the old public key into
 `ED25519_PUBLIC_KEYS_PREVIOUS`, and add the new key to
 `src/lib/production-keys.json` in a reviewed commit first, or the log-head
 archive fails.
