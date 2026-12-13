@@ -11,9 +11,10 @@
 # ContentProof's or GitHub's. Two TSAs, so one going away or being distrusted
 # does not void the anchor.
 #
-# Policy: a reply that arrives but does not verify fails the run (exit 1),
+# Policy: a granted reply that does not verify fails the run (exit 1),
 # since that is either an attack or a broken setup. A TSA that cannot be
-# reached only warns: the head is still archived with whatever replies could
+# reached, refuses, or answers with something that is not a timestamp reply
+# only warns: the head is still archived with whatever replies could
 # be had, because losing a day's head to a TSA outage is worse than a head
 # with one anchor or none. Plain bash, curl and openssl (present on GitHub's
 # Ubuntu runners). CA_FILE overrides the system CA bundle.
@@ -72,6 +73,13 @@ for entry in "${TSAS[@]}"; do
   if ! curl -fsS --max-time 30 --retry 2 -H "Content-Type: application/timestamp-query" \
       --data-binary "@$work/query.tsq" "$url" -o "$work/$name.tsr"; then
     echo "::warning::Timestamp authority $name ($url) could not be reached; no $name timestamp today."
+    continue
+  fi
+  # A refusal or a junk body is the authority being unavailable, like a
+  # network error: warn and move on. Only a granted reply that then fails to
+  # verify is treated as an attack or a broken setup.
+  if ! openssl ts -reply -in "$work/$name.tsr" -text 2>/dev/null | grep -q '^Status: Granted'; then
+    echo "::warning::Timestamp authority $name ($url) did not grant a timestamp; no $name timestamp today."
     continue
   fi
   mv "$work/$name.tsr" "$tsr"
