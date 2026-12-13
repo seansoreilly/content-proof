@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import type { VerificationFailure, VerificationResult } from "@/lib/crypto/verify";
 import { LocalTime, VerifyResult } from "@/components/ui";
+import type { DomainKeyCheck } from "@/lib/domain-key";
 import type { UserKeyStatus } from "@/lib/user-key-status";
 import { DisplayEmail, TimeText } from "./DisplayEmail";
 import { logStatusText, type LogStatus } from "./log-status";
@@ -25,6 +26,36 @@ export interface VerificationOutcomeProps {
   logStatus: LogStatus | null;
   /** The account holder's key status, when it has been looked up. */
   userKeyStatus?: UserKeyStatus | null;
+  /** Whether the email's domain lists the account holder key in DNS, when it has been looked up. */
+  domainKey?: DomainKeyCheck | null;
+}
+
+/**
+ * One line on what the email's domain publishes about the record's key, or
+ * null when there is nothing worth saying (no lookup, a consumer address, or
+ * a domain that publishes no ContentProof keys).
+ */
+export function domainKeyText(check: DomainKeyCheck | null | undefined): { text: string; warn: boolean } | null {
+  if (!check) return null;
+  switch (check.status) {
+    case "listed":
+      return {
+        text: `${check.domain} lists this signing key in its DNS (_contentproof.${check.domain})${
+          check.dnssec ? ", validated with DNSSEC" : ""
+        }. The domain vouches for the key now; DNS keeps no record of when it was added.`,
+        warn: false,
+      };
+    case "not-listed":
+      return {
+        text: `${check.domain} publishes ContentProof signing keys, but not this one. The key may have been removed, or the domain never authorised it.`,
+        warn: true,
+      };
+    case "unavailable":
+      return { text: `Could not check whether ${check.domain} lists this signing key.`, warn: false };
+    case "no-record":
+    case "not-applicable":
+      return null;
+  }
 }
 
 /** When the record's own key has been revoked, per a status about that same key. */
@@ -40,8 +71,10 @@ export function VerificationOutcome({
   attestedMs,
   logStatus,
   userKeyStatus,
+  domainKey,
 }: VerificationOutcomeProps): ReactElement {
   const keyRevokedAt = revokedAt(result, userKeyStatus);
+  const domainLine = result.ok && result.userSigned ? domainKeyText(domainKey) : null;
   return (
     <section aria-live="polite">
       {result.ok ? (
@@ -68,6 +101,11 @@ export function VerificationOutcome({
             {logStatus && (
               <p className="text-sm text-mute" data-testid="log-status">
                 {logStatusText(logStatus)}
+              </p>
+            )}
+            {domainLine && (
+              <p className={`text-sm ${domainLine.warn ? "text-void" : "text-mute"}`} data-testid="domain-key-status">
+                {domainLine.text}
               </p>
             )}
             {keyRevokedAt !== null && (
