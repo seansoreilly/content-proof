@@ -76,7 +76,8 @@ use. It never trusts a key carried inside the QR code.
 
 To verify in your own code, import or vendor `src/lib/verifier/index.ts`
 (with the few `src/lib` modules it imports: `record`, `keyset`,
-`keyset-client`, `crypto/verify`, `verify-input`, `base64`, `hash-stream`;
+`keyset-client`, `crypto/verify`, `verify-input`, `base64`, `hash-stream`,
+`domain-key`;
 point the `@/` alias at wherever you place them). It has no Next,
 Node or DOM dependencies, only `@noble/hashes` and `@noble/curves`, and runs
 in browsers, Node 18+ and edge runtimes:

@@ -101,7 +101,7 @@ export default function FileUpload({ email }: FileUploadProps): React.JSX.Elemen
               Publish this key where people can find you so they can tie your records to you, not just to
               your account.
             </p>
-            <DomainKeySetup email={email} publicKey={userKey.publicKey} />
+            <DomainKeySetup key={userKey.publicKey} email={email} publicKey={userKey.publicKey} />
           </>
         ) : (
           <p className="text-sm text-mute">Preparing your signing key…</p>

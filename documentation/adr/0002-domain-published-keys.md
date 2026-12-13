@@ -92,6 +92,13 @@ way as the key revocation status.
 - Does not prove: anything stronger than DNS integrity. Without DNSSEC a
   network attacker or a compromised resolver can forge the answer; the
   verifier reports whether the answer was DNSSEC-validated.
+- Reach: corporate networks often block public DoH endpoints, so a verifier
+  there may routinely get `unavailable`. That is reported as "could not
+  check", never as a negative answer. Third-party verifiers can use their own
+  resolver.
+- Other public mail domains: a Google account on, say, `outlook.com` is shown
+  the setup record for a domain it cannot control. Harmless; extending the
+  consumer-domain list is a follow-up.
 - Privacy: the verify page sends the email's domain (not the address) to
   Cloudflare's resolver. The verify page copy and the privacy policy say so.
 

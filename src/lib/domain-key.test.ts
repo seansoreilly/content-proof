@@ -134,6 +134,10 @@ describe("checkDomainKey", () => {
       status: "not-applicable",
       domain: "example.com",
     });
+    expect(await checkDomainKey("a@example.com", undefined, resolver)).toEqual({
+      status: "not-applicable",
+      domain: "example.com",
+    });
     expect(resolver.calls).toEqual([]);
   });
 });

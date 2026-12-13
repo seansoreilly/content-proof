@@ -112,7 +112,11 @@ function sameKey(a: string, b: string): boolean {
  * Whether the domain of `email` lists `publicKey`. Never throws: a failed
  * lookup is `unavailable`, which must not be shown as a negative answer.
  */
-export async function checkDomainKey(email: string, publicKey: string, resolve: TxtResolver): Promise<DomainKeyCheck> {
+export async function checkDomainKey(
+  email: string,
+  publicKey: string | undefined,
+  resolve: TxtResolver
+): Promise<DomainKeyCheck> {
   const domain = emailDomain(email);
   if (!domain || CONSUMER_DOMAINS.has(domain) || !isRawPublicKey(publicKey)) {
     return { status: "not-applicable", domain };
