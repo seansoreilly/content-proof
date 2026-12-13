@@ -1,6 +1,5 @@
-import { sign } from "node:crypto";
 import { bytesToHex } from "@/lib/base64";
-import { getSigningKeyPair } from "@/lib/keys";
+import { signWithServiceKey } from "@/lib/service-signer";
 import type { LogStore } from "@/lib/log-store";
 import { MerkleTree } from "@/lib/merkle";
 import {
@@ -74,16 +73,15 @@ export async function syncLogTree(log: LogStore): Promise<{ tree: MerkleTree; si
   return { tree: current.tree, size };
 }
 
-function signLogHead(tree: MerkleTree, size: number, timestamp: number): SignedLogHead {
+async function signLogHead(tree: MerkleTree, size: number, timestamp: number): Promise<SignedLogHead> {
   const root = bytesToHex(tree.root(size));
-  const { privateKey, keyId } = getSigningKeyPair();
-  const signature = sign(null, Buffer.from(logHeadMessage(size, root, timestamp), "utf8"), privateKey);
-  return { size, root, timestamp, keyId, signature: signature.toString("base64url") };
+  const { signature, keyId } = await signWithServiceKey(Buffer.from(logHeadMessage(size, root, timestamp), "utf8"));
+  return { size, root, timestamp, keyId, signature };
 }
 
 export async function buildSignedLogHead(log: LogStore, timestamp: number = Date.now()): Promise<SignedLogHead> {
   const { tree, size } = await syncLogTree(log);
-  return signLogHead(tree, size, timestamp);
+  return await signLogHead(tree, size, timestamp);
 }
 
 /**
@@ -93,7 +91,7 @@ export async function buildSignedLogHead(log: LogStore, timestamp: number = Date
 export async function buildInclusionProof(log: LogStore, index: number): Promise<InclusionProofResponse | null> {
   const { tree, size } = await syncLogTree(log);
   if (index >= size) return null;
-  const head = signLogHead(tree, size, Date.now());
+  const head = await signLogHead(tree, size, Date.now());
   return {
     index,
     size,
@@ -124,7 +122,7 @@ export async function buildConsistencyProof(
     return { ok: false, error: `to must be the current log size (${size})`, size };
   }
   if (from > size) return { ok: false, error: `from must not exceed the current log size (${size})`, size };
-  const head = signLogHead(tree, size, Date.now());
+  const head = await signLogHead(tree, size, Date.now());
   return {
     ok: true,
     response: { from, to: size, proof: tree.consistencyProof(from, size).map(bytesToHex), head },

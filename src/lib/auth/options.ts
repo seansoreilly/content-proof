@@ -9,7 +9,7 @@ import {
   isPreviewTestEmail,
   previewTestAuthConfigError,
 } from "@/lib/auth/preview-test-auth";
-import { getSigningKeyPair } from "@/lib/keys";
+import { getServicePublicKey } from "@/lib/keys";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { getCounterStore } from "@/lib/redis";
 
@@ -80,7 +80,7 @@ export const authOptions: NextAuthOptions = {
               const result = await authorizePreviewTestLogin({
                 credentials: credentials as Record<string, string> | undefined,
                 host: headerValue(req?.headers, "x-forwarded-host") ?? headerValue(req?.headers, "host"),
-                signingKeyId: () => getSigningKeyPair().keyId,
+                signingKeyId: () => getServicePublicKey().keyId,
               });
               if (!result.ok) {
                 console.warn(`[auth] preview test login refused: ${result.reason}`);

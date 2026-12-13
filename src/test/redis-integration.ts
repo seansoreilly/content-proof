@@ -58,12 +58,20 @@ export function countEvals(redis: Redis): { redis: Redis; scripts: string[] } {
 export const BASE_TIME = 1_762_500_000_000;
 
 /** A genuine record signed with the stubbed server key, distinct per `i`. */
-export function signedRecord(i: number, email = `user${i % 3}@example.com`, timestamp = BASE_TIME + i): SignatureRecord {
+export async function signedRecord(
+  i: number,
+  email = `user${i % 3}@example.com`,
+  timestamp = BASE_TIME + i
+): Promise<SignatureRecord> {
   return signFileHash(sha256Hex(`integration file ${i}`), email, timestamp);
 }
 
 /** A genuine version 3 record: signed by a fresh account key, then countersigned. */
-export function userSignedRecord(i: number, email = `user${i % 3}@example.com`, timestamp = BASE_TIME + i): SignatureRecord {
+export async function userSignedRecord(
+  i: number,
+  email = `user${i % 3}@example.com`,
+  timestamp = BASE_TIME + i
+): Promise<SignatureRecord> {
   const hashHex = sha256Hex(`integration file ${i}`);
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   // The raw key is the last 32 bytes of the SPKI DER encoding.

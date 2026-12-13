@@ -41,7 +41,7 @@ describe("account holder keys (WebCrypto Ed25519)", () => {
     const t = 1_760_000_000_000;
     const us = await key.sign(buildSignedMessage(fileHex, email, t));
 
-    const record = signFileHash(fileHex, email, t, { publicKey: key.publicKey, signature: us });
+    const record = await signFileHash(fileHex, email, t, { publicKey: key.publicKey, signature: us });
     expect(record.v).toBe(RECORD_VERSION_USER_SIGNED);
     expect(record.u).toBe(key.publicKey);
     expect(record.us).toBe(us);
@@ -66,7 +66,7 @@ describe("account holder keys (WebCrypto Ed25519)", () => {
     const key = await toUserSigningKey(await generateUserKeyPair());
     const t = 1_760_000_000_000;
     const us = await key.sign(buildSignedMessage(fileHex, email, t));
-    const record = signFileHash(fileHex, email, t, { publicKey: key.publicKey, signature: us });
+    const record = await signFileHash(fileHex, email, t, { publicKey: key.publicKey, signature: us });
     const keys = publish(service.publicKeyBase64);
 
     // Swap in another user's key: the service countersignature no longer matches
@@ -93,10 +93,10 @@ describe("account holder keys (WebCrypto Ed25519)", () => {
     const key = await toUserSigningKey(await generateUserKeyPair());
     const t = 1_760_000_000_000;
     const wrong = await key.sign(buildSignedMessage(fileHex, "someone-else@example.com", t));
-    expect(() => signFileHash(fileHex, email, t, { publicKey: key.publicKey, signature: wrong })).toThrow(
+    await expect(signFileHash(fileHex, email, t, { publicKey: key.publicKey, signature: wrong })).rejects.toThrow(
       InvalidUserSignatureError
     );
-    expect(() => signFileHash(fileHex, email, t, { publicKey: "nope", signature: wrong })).toThrow(
+    await expect(signFileHash(fileHex, email, t, { publicKey: "nope", signature: wrong })).rejects.toThrow(
       InvalidUserSignatureError
     );
   });

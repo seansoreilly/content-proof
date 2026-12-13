@@ -321,7 +321,7 @@ describe("golden fixtures: signing reproduces the issued bytes", () => {
     const { signFileHash } = await import("@/lib/crypto/ed25519");
     const { record, file } = golden;
     const user = record.v === 3 ? { publicKey: record.u!, signature: record.us! } : undefined;
-    const signed = signFileHash(file.sha256, record.e, record.t, user);
+    const signed = await signFileHash(file.sha256, record.e, record.t, user);
     expect(signed).toEqual(record);
     expect(encodeRecord(signed)).toBe(golden.wire);
   });

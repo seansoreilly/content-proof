@@ -1,4 +1,4 @@
-import { getSigningKeyPair } from "@/lib/keys";
+import { getServicePublicKey } from "@/lib/keys";
 import { jsonResponse, publicOptions, publicRoute } from "@/lib/public-route";
 import { getLogStore, storageStatus } from "@/lib/redis";
 
@@ -17,7 +17,7 @@ export const OPTIONS = publicOptions(["GET"]);
 
 function currentKeyId(): string | null {
   try {
-    return getSigningKeyPair().keyId;
+    return getServicePublicKey().keyId;
   } catch {
     // Production without ED25519_* configured: signing is down, health still answers.
     return null;

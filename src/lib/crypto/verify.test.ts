@@ -28,7 +28,7 @@ describe("signature verification", () => {
   it("accepts a record produced by the server signer", async () => {
     const pair = stubServerKeys();
     const { signFileHash } = await import("@/lib/crypto/ed25519");
-    const record = signFileHash(fileHex, email, 1_760_000_000_000);
+    const record = await signFileHash(fileHex, email, 1_760_000_000_000);
     const result = verifyRecord(record, fileHex, publish(pair.publicKeyBase64));
     expect(result).toEqual({ ok: true, keyId: record.k, userSigned: false });
   });
@@ -53,7 +53,7 @@ describe("signature verification", () => {
   it("rejects a record when the file hash differs", async () => {
     const pair = stubServerKeys();
     const { signFileHash } = await import("@/lib/crypto/ed25519");
-    const record = signFileHash(fileHex, email);
+    const record = await signFileHash(fileHex, email);
     const result = verifyRecord(record, sha256Hex("a different file"), publish(pair.publicKeyBase64));
     expect(result).toMatchObject({ ok: false, reason: "hash-mismatch" });
   });
@@ -147,7 +147,7 @@ describe("signature verification", () => {
   it("rejects a record whose email or timestamp was edited after signing", async () => {
     const pair = stubServerKeys();
     const { signFileHash } = await import("@/lib/crypto/ed25519");
-    const record = signFileHash(fileHex, email);
+    const record = await signFileHash(fileHex, email);
     const keys = publish(pair.publicKeyBase64);
     expect(verifyRecord({ ...record, e: "impostor@gmail.com" }, fileHex, keys)).toMatchObject({
       ok: false,
@@ -162,7 +162,7 @@ describe("signature verification", () => {
   it("verifies with a previous key after rotation", async () => {
     const old = stubServerKeys();
     const { signFileHash } = await import("@/lib/crypto/ed25519");
-    const record = signFileHash(fileHex, email);
+    const record = await signFileHash(fileHex, email);
     const fresh = makeKeyPair();
     const keys = publish(fresh.publicKeyBase64, old.publicKeyBase64);
     expect(verifyRecord(record, fileHex, keys).ok).toBe(true);

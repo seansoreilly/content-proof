@@ -1,5 +1,4 @@
-import { sign } from "node:crypto";
-import { getSigningKeyPair } from "@/lib/keys";
+import { signWithServiceKey } from "@/lib/service-signer";
 import { verifyEd25519Raw } from "@/lib/crypto/verify";
 import {
   RECORD_VERSION,
@@ -38,21 +37,19 @@ export class InvalidUserSignatureError extends Error {
  * countersigns a statement that includes the user's key and signature,
  * producing a version 3 record. The service never sees the private key.
  */
-export function signFileHash(
+export async function signFileHash(
   hashHex: string,
   email: string,
   timestamp: number = Date.now(),
   user?: UserSignature
-): SignatureRecord {
+): Promise<SignatureRecord> {
   const normalisedHash = hashHex.toLowerCase();
   const h = hashHexToB64url(normalisedHash); // validates the digest
-  const { privateKey, keyId } = getSigningKeyPair();
 
   if (!user) {
     const message = Buffer.from(buildSignedMessage(normalisedHash, email, timestamp), "utf8");
-    // For Ed25519 the digest algorithm must be null.
-    const signature = sign(null, message, privateKey);
-    return { v: RECORD_VERSION, k: keyId, h, e: email, t: timestamp, s: signature.toString("base64url") };
+    const { signature, keyId } = await signWithServiceKey(message);
+    return { v: RECORD_VERSION, k: keyId, h, e: email, t: timestamp, s: signature };
   }
 
   if (!isRawPublicKey(user.publicKey) || !isSignatureString(user.signature)) {
@@ -66,14 +63,14 @@ export function signFileHash(
     buildServiceMessageV3(normalisedHash, email, timestamp, user.publicKey, user.signature),
     "utf8"
   );
-  const signature = sign(null, serviceMessage, privateKey);
+  const { signature, keyId } = await signWithServiceKey(serviceMessage);
   return {
     v: RECORD_VERSION_USER_SIGNED,
     k: keyId,
     h,
     e: email,
     t: timestamp,
-    s: signature.toString("base64url"),
+    s: signature,
     u: user.publicKey,
     us: user.signature,
   };

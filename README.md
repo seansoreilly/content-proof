@@ -301,7 +301,9 @@ Required:
 
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`: Google OAuth credentials.
 - `NEXTAUTH_SECRET`, `NEXTAUTH_URL`: session secret and public base URL.
-- `ED25519_PRIVATE_KEY`: base64 PKCS#8 DER.
+- `ED25519_PRIVATE_KEY`: base64 PKCS#8 DER. Not needed when
+  `CONTENTPROOF_KMS_ISSUER_ID` is set (see "Keeping the signing key out of the
+  environment").
 - `ED25519_PUBLIC_KEY`: base64 SPKI DER.
 
 In production the app refuses to sign if the keys are missing. In development it
@@ -394,6 +396,41 @@ bump the version in `package.json` deliberately), or build locally with
 the host. Keep `ED25519_PRIVATE_KEY` secret; the public key is published at
 `/.well-known/public-keys.json`. To rotate, set a new keypair and move the old
 public key into `ED25519_PUBLIC_KEYS_PREVIOUS`.
+
+### Keeping the signing key out of the environment (Vercel KMS)
+
+By default the service key is `ED25519_PRIVATE_KEY`, so anyone who can read
+the project's environment (a leaked deployment token, a compromised CI job)
+can copy it and sign records forever. Setting `CONTENTPROOF_KMS_ISSUER_ID`
+moves signing into [Vercel KMS](https://vercel.com/docs/kms) instead
+(`src/lib/service-signer.ts`): every record and log head is signed by the
+issuer's EdDSA key through the `sign/message` endpoint, authenticated with the
+function's Vercel OIDC token, and the private key never enters the function.
+A stolen token can then sign only while it is valid and cannot take the key.
+
+- `ED25519_PUBLIC_KEY` stays set: it is still the published key and the
+  source of the key id records carry (KMS's own key id is not used).
+- `ED25519_PRIVATE_KEY` can then be removed.
+- Every KMS signature is checked against `ED25519_PUBLIC_KEY` before use, and
+  signing fails rather than return one that does not verify. A KMS key that
+  rotates on its own therefore stops signing until the public key and
+  `src/lib/production-keys.json` are updated; do not enable automatic
+  rotation on the issuer.
+- `CONTENTPROOF_KMS_BASE_URL` overrides the API host (default: the regional
+  `https://api-<VERCEL_REGION>.vercel.com/v1`, or `https://api.vercel.com/v1`).
+- Each signature is one network call. Records are rate limited per account,
+  but every `/api/log/*` request also signs a fresh head, so watch KMS latency
+  and rate limits on those routes.
+
+To switch an existing deployment over, either import the current key
+(`vercel kms import <name> --key <pem>`, with the PKCS#8 key converted to
+PEM), which keeps the key id and `production-keys.json` unchanged but keeps a
+key that has already lived in the environment, or create a fresh EdDSA
+issuer (`vercel kms create <name> --algorithm EdDSA`) and rotate: publish its
+public key as `ED25519_PUBLIC_KEY`, move the old one into
+`ED25519_PUBLIC_KEYS_PREVIOUS`, and add the new key to
+`src/lib/production-keys.json` in a reviewed commit first, or the log-head
+archive fails.
 
 ## End-to-end tests on a preview
 

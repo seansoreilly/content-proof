@@ -80,7 +80,7 @@ export async function POST(request: Request): Promise<Response> {
 
     let record;
     try {
-      record = signFileHash(signRequest.fileHash, email, timestamp, user);
+      record = await signFileHash(signRequest.fileHash, email, timestamp, user);
     } catch (error) {
       if (error instanceof InvalidUserSignatureError) {
         return NextResponse.json({ error: "User signature does not verify" }, { status: 400 });

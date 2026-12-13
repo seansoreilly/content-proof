@@ -93,7 +93,7 @@ describe.skipIf(!redisIntegrationEnabled)("Redis integration (real Redis via the
     it("appends sequentially and get, range, indexOf and leafHashes agree", async () => {
       const store = createRedisLogStore(redis);
       // Every third record is a version 3 (account-key) record.
-      const records = Array.from({ length: 12 }, (_, i) => (i % 3 === 2 ? userSignedRecord(i) : signedRecord(i)));
+      const records = await Promise.all(Array.from({ length: 12 }, (_, i) => (i % 3 === 2 ? userSignedRecord(i) : signedRecord(i))));
       for (const [i, record] of records.entries()) {
         expect(await store.append(record)).toBe(i);
       }
@@ -120,7 +120,7 @@ describe.skipIf(!redisIntegrationEnabled)("Redis integration (real Redis via the
     });
 
     it("stores leaf hashes JSON-quoted, so a client that does not auto-parse reads them too", async () => {
-      const record = signedRecord(0);
+      const record = await signedRecord(0);
       await createRedisLogStore(redis).append(record);
       const raw = await rawTestRedis().lrange<string>("log:leaves", 0, -1);
       expect(raw).toEqual([JSON.stringify(bytesToHex(recordLeafHash(record)))]);
@@ -132,9 +132,9 @@ describe.skipIf(!redisIntegrationEnabled)("Redis integration (real Redis via the
     it("keeps indexes dense and lists in step under 100 concurrent appends", async () => {
       // Four independent clients stand in for four server processes; each
       // client's auto-pipelining batches its own share into one request.
-      const stores = Array.from({ length: 4 }, () => createRedisLogStore(testRedis()));
+      const stores = await Promise.all(Array.from({ length: 4 }, () => createRedisLogStore(testRedis())));
       const store = createRedisLogStore(redis);
-      const records = Array.from({ length: 100 }, (_, i) => signedRecord(i));
+      const records = await Promise.all(Array.from({ length: 100 }, (_, i) => signedRecord(i)));
       const indexes = await Promise.all(records.map((record, i) => stores[i % 4].append(record)));
 
       expect([...indexes].sort((a, b) => a - b)).toEqual(Array.from({ length: 100 }, (_, i) => i));
@@ -155,7 +155,7 @@ describe.skipIf(!redisIntegrationEnabled)("Redis integration (real Redis via the
     it("signs heads that verify, with inclusion and consistency proofs that verify", async () => {
       const keys = buildPublicKeysJson();
       const store = createRedisLogStore(redis);
-      const records = Array.from({ length: 13 }, (_, i) => signedRecord(i));
+      const records = await Promise.all(Array.from({ length: 13 }, (_, i) => signedRecord(i)));
 
       const heads: SignedLogHead[] = [];
       for (const [i, record] of records.entries()) {
@@ -230,7 +230,7 @@ describe.skipIf(!redisIntegrationEnabled)("Redis integration (real Redis via the
     });
 
     it("counts 50 concurrent increments exactly, with a TTL", async () => {
-      const stores = Array.from({ length: 5 }, () => createRedisCounterStore(testRedis()));
+      const stores = await Promise.all(Array.from({ length: 5 }, () => createRedisCounterStore(testRedis())));
       const counts = await Promise.all(Array.from({ length: 50 }, (_, i) => stores[i % 5].incrWithExpiry("rl:burst", 60)));
       expect([...counts].sort((a, b) => a - b)).toEqual(Array.from({ length: 50 }, (_, i) => i + 1));
       expect(await redis.get("rl:burst")).toBe(50);
@@ -259,8 +259,8 @@ describe.skipIf(!redisIntegrationEnabled)("Redis integration (real Redis via the
   describe("record store", () => {
     it("round-trips a record, with the TTL on the record and its index", async () => {
       const store = createRedisRecordStore(redis);
-      const record = signedRecord(1, "Alice@Example.com");
-      const userSigned = userSignedRecord(2, "alice@example.com");
+      const record = await signedRecord(1, "Alice@Example.com");
+      const userSigned = await userSignedRecord(2, "alice@example.com");
       await store.put(record);
       await store.put(userSigned);
       expect(await store.get(record.s)).toEqual(record);
@@ -276,9 +276,9 @@ describe.skipIf(!redisIntegrationEnabled)("Redis integration (real Redis via the
 
     it("lists newest first and paginates with a cursor, case-insensitively", async () => {
       const store = createRedisRecordStore(redis);
-      const mine = Array.from({ length: 5 }, (_, i) => signedRecord(i, i % 2 ? "Bob@example.com" : "bob@example.com"));
+      const mine = await Promise.all(Array.from({ length: 5 }, (_, i) => signedRecord(i, i % 2 ? "Bob@example.com" : "bob@example.com")));
       await Promise.all(mine.map((r) => store.put(r)));
-      await store.put(signedRecord(99, "someone-else@example.com"));
+      await store.put(await signedRecord(99, "someone-else@example.com"));
       const newestFirst = [...mine].reverse();
 
       const first = await store.listByEmail("BOB@example.com", { limit: 2 });
@@ -296,8 +296,8 @@ describe.skipIf(!redisIntegrationEnabled)("Redis integration (real Redis via the
       const store = createRedisRecordStore(redis);
       // 120 records, three per millisecond (ties are ordered by signature),
       // so the walk crosses several 50-entry batches.
-      const records = Array.from({ length: 120 }, (_, i) =>
-        signedRecord(i, "carol@example.com", BASE_TIME + Math.floor(i / 3))
+      const records = await Promise.all(
+        Array.from({ length: 120 }, (_, i) => signedRecord(i, "carol@example.com", BASE_TIME + Math.floor(i / 3)))
       );
       for (const record of records) await store.put(record);
 
@@ -420,7 +420,7 @@ describe.skipIf(!redisIntegrationEnabled)("Redis integration (real Redis via the
     let old: SignatureRecord[];
 
     beforeEach(async () => {
-      old = Array.from({ length: 25 }, (_, i) => signedRecord(i));
+      old = await Promise.all(Array.from({ length: 25 }, (_, i) => signedRecord(i)));
       for (const [i, record] of old.entries()) expect(await oldAppend(redis, record)).toBe(i);
       expect(await redis.exists("log:leaves")).toBe(0);
     }, REMOTE_TIMEOUT_MS);
@@ -472,7 +472,7 @@ describe.skipIf(!redisIntegrationEnabled)("Redis integration (real Redis via the
     it("keeps the lists in step on appends after the backfill", async () => {
       const store = createRedisLogStore(redis);
       await buildSignedLogHead(store);
-      const added = Array.from({ length: 4 }, (_, i) => signedRecord(100 + i));
+      const added = await Promise.all(Array.from({ length: 4 }, (_, i) => signedRecord(100 + i)));
       for (const [i, record] of added.entries()) expect(await store.append(record)).toBe(25 + i);
 
       const all = [...old, ...added];
@@ -488,7 +488,7 @@ describe.skipIf(!redisIntegrationEnabled)("Redis integration (real Redis via the
       expect(verifyLogHead(before, keys)).toBe(true);
 
       const store = createRedisLogStore(redis);
-      const added = Array.from({ length: 6 }, (_, i) => signedRecord(200 + i));
+      const added = await Promise.all(Array.from({ length: 6 }, (_, i) => signedRecord(200 + i)));
       for (const record of added) await store.append(record);
 
       const result = await buildConsistencyProof(store, before.size);
@@ -513,10 +513,10 @@ describe.skipIf(!redisIntegrationEnabled)("Redis integration (real Redis via the
       const beforeDeploy = await buildSignedLogHead(store);
       expect(await redis.llen("log:leaves")).toBe(25);
 
-      const fromOld = [signedRecord(300), signedRecord(301)];
+      const fromOld = await Promise.all([signedRecord(300), signedRecord(301)]);
       expect(await oldAppend(redis, fromOld[0])).toBe(25);
       expect(await oldAppend(redis, fromOld[1])).toBe(26);
-      const fromNew = signedRecord(302);
+      const fromNew = await signedRecord(302);
       expect(await store.append(fromNew)).toBe(27);
 
       // The lagging list stayed a correct prefix rather than taking the new leaf at index 25.
@@ -535,7 +535,7 @@ describe.skipIf(!redisIntegrationEnabled)("Redis integration (real Redis via the
       expect(verifyConsistencyResponse(beforeDeploy, result.response, keys)).toBe(true);
 
       // Once caught up, new appends push leaves again.
-      const next = signedRecord(303);
+      const next = await signedRecord(303);
       expect(await store.append(next)).toBe(28);
       expect(await storedLeaves(redis)).toEqual([...all, next].map(leafHex));
     });
@@ -543,7 +543,7 @@ describe.skipIf(!redisIntegrationEnabled)("Redis integration (real Redis via the
     it("serves correct leaves for a range that starts past the end of a lagging list", async () => {
       const store = createRedisLogStore(redis);
       await store.leafHashes(0, 25);
-      const fromOld = [signedRecord(400), signedRecord(401), signedRecord(402)];
+      const fromOld = await Promise.all([signedRecord(400), signedRecord(401), signedRecord(402)]);
       for (const record of fromOld) await oldAppend(redis, record);
 
       // Cannot be persisted (it would leave a gap), but must still be right.
@@ -555,7 +555,7 @@ describe.skipIf(!redisIntegrationEnabled)("Redis integration (real Redis via the
 
     it("backfills a long pre-upgrade log in chunks and pages", async () => {
       // 1,230 entries: past the 500-hash backfill chunk and log-head's 1,000-leaf page.
-      const many = Array.from({ length: 1_205 }, (_, i) => signedRecord(1_000 + i));
+      const many = await Promise.all(Array.from({ length: 1_205 }, (_, i) => signedRecord(1_000 + i)));
       for (let i = 0; i < many.length; i += 200) {
         const batch = many.slice(i, i + 200);
         await redis.rpush("log:records", ...batch.map((r) => JSON.stringify(r)));

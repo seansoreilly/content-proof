@@ -64,6 +64,36 @@ export function getSigningKeyPair(): SigningKeyPair {
 }
 
 /**
+ * Whether the service key lives in Vercel KMS (see src/lib/service-signer.ts)
+ * rather than in ED25519_PRIVATE_KEY. The public half still comes from
+ * ED25519_PUBLIC_KEY, so the key set and key ids do not depend on KMS.
+ */
+export function isKmsSigningConfigured(): boolean {
+  return Boolean(process.env.CONTENTPROOF_KMS_ISSUER_ID?.trim());
+}
+
+export type ServicePublicKey = Omit<SigningKeyPair, "privateKey">;
+
+/**
+ * The public half of the current service key: what the key set, key ids and
+ * health checks need. With KMS signing configured, production needs only
+ * ED25519_PUBLIC_KEY and no private key in the environment. Otherwise this is
+ * the public half of getSigningKeyPair(), including its production error and
+ * development fallback.
+ */
+export function getServicePublicKey(): ServicePublicKey {
+  const pub = process.env.ED25519_PUBLIC_KEY?.trim();
+  if (isKmsSigningConfigured()) {
+    if (!pub) throw new Error("ED25519_PUBLIC_KEY must be configured when CONTENTPROOF_KMS_ISSUER_ID is set");
+    const publicKey = createPublicKey({ key: Buffer.from(pub, "base64"), format: "der", type: "spki" });
+    const publicKeyBase64 = publicKey.export({ type: "spki", format: "der" }).toString("base64");
+    return { publicKey, publicKeyBase64, keyId: keyIdFromSpkiBase64(publicKeyBase64) };
+  }
+  const { publicKey, publicKeyBase64, keyId } = getSigningKeyPair();
+  return { publicKey, publicKeyBase64, keyId };
+}
+
+/**
  * Historical public keys still accepted for verification after a rotation.
  * `ED25519_PUBLIC_KEYS_PREVIOUS` is a comma-separated list of Base64 SPKI DER.
  */
@@ -76,7 +106,7 @@ export function getHistoricalPublicKeys(): string[] {
 
 /** The document served at `/.well-known/public-keys.json`. */
 export function buildPublicKeysJson(): PublicKeysJson {
-  const current = getSigningKeyPair();
+  const current = getServicePublicKey();
   const keys: PublicKeysJson["keys"] = {
     [current.keyId]: { keyId: current.keyId, algorithm: "Ed25519", publicKey: current.publicKeyBase64 },
   };
@@ -110,10 +140,11 @@ export function getServiceRawPublicKeys(): ReadonlySet<string> {
     process.env.ED25519_PUBLIC_KEY?.trim() ?? "",
     process.env.ED25519_PUBLIC_KEYS_PREVIOUS ?? "",
     process.env.ED25519_PRIVATE_KEY?.trim() ? "1" : "0",
+    isKmsSigningConfigured() ? "kms" : "",
   ].join("\n");
   if (serviceRawKeysCache?.envKey === envKey) return serviceRawKeysCache.keys;
 
-  const spkiKeys = [getSigningKeyPair().publicKeyBase64, ...getHistoricalPublicKeys()];
+  const spkiKeys = [getServicePublicKey().publicKeyBase64, ...getHistoricalPublicKeys()];
   const keys: ReadonlySet<string> = new Set(
     spkiKeys.map((spki) => toBase64Url(base64ToBytes(spki).slice(-RAW_PUBLIC_KEY_BYTES)))
   );
