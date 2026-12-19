@@ -29,4 +29,24 @@ describe("RecordLoader", () => {
     );
     expect(screen.getByText("KEYID")).toBeTruthy();
   });
+
+  it("labels a loaded DKIM record's domain as a claim until it is verified", () => {
+    const loaded: LoadedInput = {
+      kind: "record",
+      record: {
+        v: 4,
+        k: "KEYID",
+        h: "h",
+        e: "jane@example.com",
+        t: Date.UTC(2026, 0, 2),
+        s: "s",
+        d: "example.com",
+        ds: "s1",
+        dk: "K".repeat(43),
+      },
+    };
+    render(<RecordLoader loaded={loaded} manualInput="" decodingQr={false} {...handlers} />);
+    expect(screen.getByText("Claims email signed by (DKIM)")).toBeTruthy();
+    expect(screen.queryByText("Email signed by (DKIM)")).toBeNull();
+  });
 });

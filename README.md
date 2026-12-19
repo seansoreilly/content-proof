@@ -221,6 +221,37 @@ and the retired `*.vercel.app` production hostnames redirect to
 The verify page also accepts a photo or screenshot of a QR code and decodes it
 in the browser.
 
+### Version 4: an email from the organisation's domain (DKIM)
+
+An organisation can attest a file without a ContentProof account, through the
+DKIM signature its mail system already puts on every outgoing email. See
+[ADR 0003](documentation/adr/0003-dkim-email-attestation.md).
+
+1. On `/attest`, the browser hashes the file and shows the subject to send:
+   `contentproof-sign: <hash hex>`.
+2. The sender emails that subject from their organisation's address to (or
+   Cc) the attest address, `CONTENTPROOF_DKIM_ATTEST_ADDRESS`, and also to a
+   mailbox they can open.
+3. They upload the received copy, saved whole as `.eml`, to
+   `POST /api/attest/dkim`. ContentProof checks the DKIM signature and issues:
+
+```
+4~<kid>~<hash>~<email>~<timestamp>~<signature>~<d>~<ds>~<dk>
+```
+
+| Field | Meaning |
+|-------|---------|
+| `email` | the email's DKIM-signed From address |
+| `d`, `ds` | DKIM signing domain and selector, lowercase |
+| `dk` | base64url SHA-256 of the DKIM public key bytes (43 chars); the key itself is archived at `/api/dkim-keys/<dk>` |
+| `signature` | the service's signature over `contentproof-dkim/v1:<hash_hex>:<email>:<timestamp>:<d>:<ds>:<dk>` |
+
+It proves that someone able to send email as `d` sent the hash, not that the
+organisation approved the file. The checks it passes (alignment, signed
+Subject and recipients, no replies or replays) are listed in
+`src/lib/dkim-attest.ts`. One email gives one record; uploading it again
+returns the same record. Version 4 records are not listed on any account page.
+
 ## Transparency log
 
 Every issued record is appended to an append-only log. A Merkle tree
@@ -395,6 +426,12 @@ Optional:
   only tells the sign-in button to call it. The public flag alone grants
   nothing; the button falls back to Google.
 - `NEXT_PUBLIC_VERIFY_BASE_URL`: base URL used in QR codes.
+- `CONTENTPROOF_DKIM_ATTEST_ADDRESS`: the address a DKIM attestation email
+  must be sent to (To or Cc). Defaults to `attest@contentproof.app`.
+- `DKIM_ATTEST_ENABLED=true`: turns on email attestation (`/attest`, its
+  landing link and `POST /api/attest/dkim`). Off by default; turn it on only
+  once the attest address receives mail. The From address must also pass
+  `ALLOWED_EMAIL_DOMAINS`.
 - `NEXT_PUBLIC_GA_MEASUREMENT_ID`: Google Analytics measurement ID. Unset or empty
   uses ContentProof's own ID; set it to `off` to disable GA in a fork. GA only ever loads on the production hostnames (`contentproof.app`,
   `www.contentproof.app`). Visitors in the EU, EEA, UK and Switzerland, or

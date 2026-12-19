@@ -240,3 +240,24 @@ describe("Redis record store", () => {
     expect(calls).not.toContain("mget");
   });
 });
+
+describe("version 4 (DKIM email) records in the record store", () => {
+  it("stores them for lookup but keeps them out of the account index", async () => {
+    const { createMemoryRecordStore } = await import("@/lib/record-store");
+    const store = createMemoryRecordStore();
+    const dkim = {
+      v: 4 as const,
+      k: "AbCdEfGhIjKlMnOp",
+      h: "q".repeat(42) + "s",
+      e: "jane@example.com",
+      t: 1_765_000_000_000,
+      s: "D".repeat(86),
+      d: "example.com",
+      ds: "s1",
+      dk: "K".repeat(43),
+    };
+    await store.put(dkim);
+    expect(await store.get(dkim.s)).toEqual(dkim);
+    expect((await store.listByEmail("jane@example.com", { limit: 10 })).records).toEqual([]);
+  });
+});

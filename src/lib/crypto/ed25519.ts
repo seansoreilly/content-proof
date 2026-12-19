@@ -2,6 +2,11 @@ import { sign } from "node:crypto";
 import { getSigningKeyPair } from "@/lib/keys";
 import { verifyEd25519Raw } from "@/lib/crypto/verify";
 import {
+  RECORD_VERSION_DKIM,
+  buildServiceMessageDkim,
+  isDkimDomain,
+  isDkimSelector,
+  parseRecordObject,
   RECORD_VERSION,
   RECORD_VERSION_USER_SIGNED,
   buildServiceMessageV3,
@@ -77,4 +82,52 @@ export function signFileHash(
     u: user.publicKey,
     us: user.signature,
   };
+}
+
+/** What a DKIM check of an email established, as the service attests it in a version 4 record. */
+export interface DkimAttestationDetails {
+  /** The email's DKIM-signed From address. */
+  email: string;
+  /** DKIM signing domain (`d=`), lowercase. */
+  domain: string;
+  /** DKIM selector (`s=`), lowercase. */
+  selector: string;
+  /** base64url SHA-256 of the DKIM public key bytes. */
+  keyFingerprint: string;
+}
+
+/**
+ * Attest that an email from `details.domain`, which passed the DKIM checks in
+ * src/lib/dkim-attest.ts, named this file hash: a version 4 record. The
+ * caller has done the email checks; this only signs and refuses malformed
+ * details, so nothing unparseable is ever issued.
+ */
+export function signDkimAttestation(
+  hashHex: string,
+  details: DkimAttestationDetails,
+  timestamp: number = Date.now()
+): SignatureRecord {
+  const normalisedHash = hashHex.toLowerCase();
+  const h = hashHexToB64url(normalisedHash); // validates the digest
+  if (!isDkimDomain(details.domain) || !isDkimSelector(details.selector)) {
+    throw new Error("Malformed DKIM domain or selector");
+  }
+  const { privateKey, keyId } = getSigningKeyPair();
+  const message = Buffer.from(
+    buildServiceMessageDkim(normalisedHash, details.email, timestamp, details.domain, details.selector, details.keyFingerprint),
+    "utf8"
+  );
+  const record = parseRecordObject({
+    v: RECORD_VERSION_DKIM,
+    k: keyId,
+    h,
+    e: details.email,
+    t: timestamp,
+    s: sign(null, message, privateKey).toString("base64url"),
+    d: details.domain,
+    ds: details.selector,
+    dk: details.keyFingerprint,
+  });
+  if (!record) throw new Error("Malformed DKIM attestation details");
+  return record;
 }

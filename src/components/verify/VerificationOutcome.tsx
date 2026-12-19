@@ -80,11 +80,15 @@ export function VerificationOutcome({
       {result.ok ? (
         <VerifyResult tone="sealed" title="Attestation verified">
           <div className="flex flex-col gap-2">
-            <p>
-              ContentProof attests that <DisplayEmail email={email} /> submitted this exact file on{" "}
-              <TimeText ms={attestedMs} />.
-            </p>
-            {result.userSigned ? (
+            {result.dkim ? (
+              <DkimAttestation dkim={result.dkim} email={email} attestedMs={attestedMs} keyId={result.keyId} />
+            ) : (
+              <p>
+                ContentProof attests that <DisplayEmail email={email} /> submitted this exact file on{" "}
+                <TimeText ms={attestedMs} />.
+              </p>
+            )}
+            {result.dkim ? null : result.userSigned ? (
               <p className="text-sm text-mute" data-testid="user-signature">
                 Also signed by the account holder&apos;s own key{" "}
                 <code className="break-all font-mono text-[13px]">{result.userKey}</code>, which the service never
@@ -123,5 +127,37 @@ export function VerificationOutcome({
         </VerifyResult>
       )}
     </section>
+  );
+}
+
+/** What a version 4 record proves, and what it does not. */
+function DkimAttestation({
+  dkim,
+  email,
+  attestedMs,
+  keyId,
+}: {
+  dkim: NonNullable<VerificationResult["dkim"]>;
+  email: string;
+  attestedMs: number;
+  keyId: string | undefined;
+}): ReactElement {
+  return (
+    <>
+      <p data-testid="dkim-attestation">
+        An email from <DisplayEmail email={email} />, signed by the mail system of{" "}
+        <strong className="font-semibold">{dkim.domain}</strong> (DKIM), named this exact file. ContentProof checked the
+        email on <TimeText ms={attestedMs} />.
+      </p>
+      <p className="text-sm text-mute">
+        This shows that someone able to send email as {dkim.domain} sent this file&apos;s fingerprint. It does not show
+        that the organisation approved the file. DKIM selector <code className="font-mono text-[13px]">{dkim.selector}</code>
+        , key{" "}
+        <a className="underline" href={`/api/dkim-keys/${dkim.keyFingerprint}`}>
+          <code className="break-all font-mono text-[13px]">{dkim.keyFingerprint}</code>
+        </a>
+        ; service signature by published key <code className="break-all font-mono text-[13px]">{keyId}</code>.
+      </p>
+    </>
   );
 }

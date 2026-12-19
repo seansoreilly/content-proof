@@ -26,6 +26,26 @@ describe("VerificationOutcome", () => {
     expect(document.querySelector(`time[datetime="${new Date(at).toISOString()}"]`)).not.toBeNull();
   });
 
+  it("says what a DKIM email record proves and what it does not", () => {
+    render(
+      <VerificationOutcome
+        result={{
+          ok: true,
+          keyId: "KEYID123",
+          userSigned: false,
+          dkim: { domain: "example.com", selector: "s1", keyFingerprint: "F".repeat(43) },
+        }}
+        email="jane@example.com"
+        attestedMs={at}
+        logStatus={null}
+      />,
+    );
+    expect(screen.getByTestId("dkim-attestation").textContent).toContain("signed by the mail system of example.com");
+    expect(screen.getByText(/does not show that the organisation approved the file/)).toBeTruthy();
+    expect(screen.queryByTestId("user-signature")).toBeNull();
+    expect(document.querySelector(`a[href="/api/dkim-keys/${"F".repeat(43)}"]`)).not.toBeNull();
+  });
+
   it("names the account holder's key for a user-signed record", () => {
     render(
       <VerificationOutcome

@@ -30,6 +30,15 @@ Every issued record is handled in two ways:
 
 If storage is not configured, nothing is kept on our servers and the record exists only in the QR code, seal image or link you receive.
 
+### Attesting a file by email (no account)
+
+If you attest a file on the attest page, you upload one email you sent. We
+check its DKIM signature and keep, permanently and publicly: the file hash
+named in its subject, its From address, its signing domain and selector, and
+the public DKIM key it verified with. The record also enters the public
+transparency log. We do not keep the email itself, its body, or its other
+recipients. Do not use an email whose From address you do not want published.
+
 ### 3. Usage Information
 We use Google Analytics to collect:
 - **Page views and events**: Which pages you open and whether a signing or verification succeeded or failed (never the file, the hash, the record or your email)
@@ -103,6 +112,7 @@ We do not sell, rent, or trade your personal information to third parties for ma
 ### Signature Data
 - **Record store**: Each stored record expires automatically one year after it was created
 - **Transparency log**: Log entries are permanent by design. An append-only log that could be edited would prove nothing, so entries are never removed
+- **Email attestations**: For each attesting email, the record it produced and the public DKIM key it verified with are kept permanently, so the same email always returns the same record and can be re-checked after the organisation changes its key
 
 ### Account Information
 ContentProof keeps no account profile. Signing in with Google produces a

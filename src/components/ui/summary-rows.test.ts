@@ -59,3 +59,23 @@ describe("buildSummaryRows", () => {
     expect(rows.find((r) => r.label === "Account holder's key")?.value).toBe("USERKEY");
   });
 });
+
+describe("buildSummaryRows for a version 4 (DKIM email) record", () => {
+  it("shows the DKIM domain and key instead of an account key", () => {
+    const rows = buildSummaryRows({
+      v: 4,
+      k: "AbCdEfGhIjKlMnOp",
+      h: "q".repeat(42) + "s",
+      e: "jane@example.com",
+      t: 1_765_000_000_000,
+      s: "S".repeat(86),
+      d: "example.com",
+      ds: "s1",
+      dk: "K".repeat(43),
+    });
+    const labels = rows.map((row) => row.label);
+    expect(labels).toContain("Email signed by (DKIM)");
+    expect(labels).not.toContain("Account holder's key");
+    expect(rows.find((row) => row.label === "Email signed by (DKIM)")?.value).toBe("example.com (selector s1)");
+  });
+});
