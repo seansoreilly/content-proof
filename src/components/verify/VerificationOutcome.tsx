@@ -41,8 +41,8 @@ export function domainKeyText(check: DomainKeyCheck | null | undefined): { text:
     case "listed":
       return {
         text: `${check.domain} lists this signing key in its DNS (_contentproof.${check.domain})${
-          check.dnssec ? ", validated with DNSSEC" : ""
-        }. The domain vouches for the key now; DNS keeps no record of when it was added.`,
+          check.dnssec ? ", DNSSEC-validated by the resolver" : ""
+        }. The domain vouches for the key for its accounts now, not for one person; DNS keeps no record of when it was added.`,
         warn: false,
       };
     case "not-listed":

@@ -24,7 +24,7 @@ function checkText(check: DomainKeyCheck): string {
   switch (check.status) {
     case "listed":
       return `Listed. Verifiers will see that ${check.domain} vouches for this key${
-        check.dnssec ? " (DNSSEC-validated)" : ""
+        check.dnssec ? " (DNSSEC-validated by the resolver)" : ""
       }.`;
     case "not-listed":
       return `${check.domain} lists other ContentProof keys, but not this one yet. DNS changes can take a while to appear.`;

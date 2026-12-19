@@ -165,7 +165,7 @@ describe("dohTxtResolver", () => {
     });
     expect(fetchImpl).toHaveBeenCalledWith(
       "https://cloudflare-dns.com/dns-query?name=_contentproof.example.com&type=TXT",
-      { headers: { accept: "application/dns-json" } }
+      expect.objectContaining({ headers: { accept: "application/dns-json" }, signal: expect.any(AbortSignal) })
     );
   });
 
@@ -190,5 +190,17 @@ describe("dohTxtResolver", () => {
       const resolve = dohTxtResolver({ fetch: vi.fn(impl) as typeof fetch });
       await expect(resolve("_contentproof.example.com")).rejects.toThrow();
     }
+  });
+
+  it("gives up after the timeout, so checkDomainKey reports unavailable instead of hanging", async () => {
+    const hang = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+        })
+    );
+    const resolve = dohTxtResolver({ fetch: hang as unknown as typeof fetch, timeoutMs: 20 });
+    await expect(resolve("_contentproof.example.com")).rejects.toThrow();
+    expect(await checkDomainKey("a@example.com", KEY, resolve)).toEqual({ status: "unavailable", domain: "example.com" });
   });
 });

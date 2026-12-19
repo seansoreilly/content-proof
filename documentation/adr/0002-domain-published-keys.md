@@ -89,9 +89,14 @@ way as the key revocation status.
   keeps no history. Removing a record un-lists the key for old records too.
   The record's timestamp and the transparency log carry the history. UI copy
   says "now".
+- Does not prove: which person on the domain signed. A signing key belongs to
+  a browser, not an account, so anyone who signs in on that domain from the
+  same browser signs with the listed key. The domain vouches for the key for
+  its accounts, not for one address. UI copy says so.
 - Does not prove: anything stronger than DNS integrity. Without DNSSEC a
   network attacker or a compromised resolver can forge the answer; the
-  verifier reports whether the answer was DNSSEC-validated.
+  verifier reports whether the resolver says it DNSSEC-validated the answer
+  (Cloudflare's AD flag; the browser does not validate it itself).
 - Reach: corporate networks often block public DoH endpoints, so a verifier
   there may routinely get `unavailable`. That is reported as "could not
   check", never as a negative answer. Third-party verifiers can use their own

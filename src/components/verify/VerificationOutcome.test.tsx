@@ -87,7 +87,7 @@ describe("VerificationOutcome", () => {
   it("says what the email's domain publishes about the key", () => {
     const result = { ok: true, keyId: "KEYID123", userSigned: true, userKey: "USERKEY" };
     const cases = [
-      { check: { status: "listed", domain: "example.com", dnssec: true }, text: "example.com lists this signing key in its DNS (_contentproof.example.com), validated with DNSSEC." },
+      { check: { status: "listed", domain: "example.com", dnssec: true }, text: "example.com lists this signing key in its DNS (_contentproof.example.com), DNSSEC-validated by the resolver. The domain vouches for the key for its accounts now, not for one person" },
       { check: { status: "listed", domain: "example.com", dnssec: false }, text: "example.com lists this signing key in its DNS (_contentproof.example.com). The domain" },
       { check: { status: "not-listed", domain: "example.com", dnssec: false }, text: "example.com publishes ContentProof signing keys, but not this one." },
       { check: { status: "unavailable", domain: "example.com" }, text: "Could not check whether example.com lists this signing key." },

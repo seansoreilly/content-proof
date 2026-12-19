@@ -18,7 +18,7 @@ describe("DomainKeySetup", () => {
     fireEvent.click(screen.getByRole("button", { name: "Check DNS" }));
     await waitFor(() =>
       expect(screen.getByTestId("domain-key-check").textContent).toBe(
-        "Listed. Verifiers will see that example.com vouches for this key (DNSSEC-validated)."
+        "Listed. Verifiers will see that example.com vouches for this key (DNSSEC-validated by the resolver)."
       )
     );
     expect(resolver).toHaveBeenCalledWith("_contentproof.example.com");

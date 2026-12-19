@@ -176,7 +176,11 @@ const RCODE_NXDOMAIN = 3;
 export interface DohTxtResolverOptions {
   endpoint?: string;
   fetch?: typeof fetch;
+  /** Abort the lookup after this many milliseconds (default 5000). A network that silently drops DoH then reads as `unavailable` instead of hanging. */
+  timeoutMs?: number;
 }
+
+const DEFAULT_DOH_TIMEOUT_MS = 5000;
 
 /** A TXT resolver over DNS-over-HTTPS JSON (Cloudflare and Google dialect). */
 export function dohTxtResolver(options: DohTxtResolverOptions = {}): TxtResolver {
@@ -185,6 +189,7 @@ export function dohTxtResolver(options: DohTxtResolverOptions = {}): TxtResolver
     const fetchImpl = options.fetch ?? fetch;
     const response = await fetchImpl(`${endpoint}?name=${encodeURIComponent(name)}&type=TXT`, {
       headers: { accept: "application/dns-json" },
+      signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_DOH_TIMEOUT_MS),
     });
     if (!response.ok) throw new Error(`DNS lookup failed: HTTP ${response.status}`);
     const body: unknown = await response.json();
