@@ -7,6 +7,7 @@ import { isAbortError, sha256Hash } from "@/lib/hash";
 import { loadPublicKeys } from "@/lib/keyset-client";
 import { decodeQrFile } from "@/lib/qr-decode";
 import { extractPayloadFromUrl } from "@/lib/record";
+import { checkDomainKey, dohTxtResolver } from "@/lib/domain-key";
 import { fetchUserKeyStatus } from "@/lib/user-key-status";
 import { parseVerificationInput } from "@/lib/verify-input";
 import { checkLogInclusion } from "./log-status";
@@ -192,6 +193,11 @@ export function useVerification({ legacyQuery, sessionEmail }: UseVerificationOp
       if (outcome.ok && outcome.userSigned && outcome.userKey) {
         void fetchUserKeyStatus(outcome.userKey).then((status) =>
           dispatch({ type: "userKeyChecked", run, status }),
+        );
+        // Independent of ContentProof: ask public DNS whether the email's
+        // domain lists this key (ADR 0002). Never changes the verdict.
+        void checkDomainKey(email, outcome.userKey, dohTxtResolver()).then((check) =>
+          dispatch({ type: "domainKeyChecked", run, check }),
         );
       }
     } catch (err) {

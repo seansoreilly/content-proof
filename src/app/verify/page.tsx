@@ -68,6 +68,7 @@ function VerifyPageContent(): React.JSX.Element {
               attestedMs={phase.subject?.attestedMs ?? 0}
               logStatus={state.logStatus}
               userKeyStatus={state.userKeyStatus}
+              domainKey={state.domainKey}
             />
           </>
         )}
@@ -77,7 +78,9 @@ function VerifyPageContent(): React.JSX.Element {
         The file and the record stay in your browser. The page fetches
         ContentProof&apos;s published keys and, after a successful check, asks
         the transparency log for an inclusion proof, which sends the record&apos;s
-        signature. Usage analytics go to Google Analytics.
+        signature. For a record signed with the account holder&apos;s own key, it
+        also asks Cloudflare&apos;s public DNS resolver whether the email&apos;s domain
+        lists that key, which sends the domain name. Usage analytics go to Google Analytics.
       </p>
 
       <div>

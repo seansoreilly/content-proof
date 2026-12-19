@@ -36,6 +36,19 @@ import { parseVerificationInput } from "@/lib/verify-input";
 
 export type { PublicKeyEntry, PublicKeysJson, SignatureRecord, VerificationFailure, VerificationResult };
 
+/** Domain-published account holder keys (ADR 0002): check whether a record's email domain lists its key. */
+export {
+  checkDomainKey,
+  domainKeyName,
+  domainKeyTxtValue,
+  dohTxtResolver,
+  emailDomain,
+  parseDomainKeyTxt,
+  type DomainKeyCheck,
+  type TxtLookup,
+  type TxtResolver,
+} from "@/lib/domain-key";
+
 /** Path of the published key document, relative to the service origin. */
 export { PUBLIC_KEYS_PATH };
 

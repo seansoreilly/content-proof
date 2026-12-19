@@ -1,6 +1,7 @@
 import type { VerificationResult } from "@/lib/crypto/verify";
 import { MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_LABEL } from "@/lib/hash";
 import type { PublicKeysLoad } from "@/lib/keyset-client";
+import type { DomainKeyCheck } from "@/lib/domain-key";
 import type { UserKeyStatus } from "@/lib/user-key-status";
 import type { LoadedInput } from "@/lib/verify-input";
 import type { LogStatus } from "./log-status";
@@ -47,6 +48,11 @@ export interface VerifyState {
    */
   userKeyStatus: UserKeyStatus | null;
   /**
+   * Whether the record's email domain lists the account holder key in DNS,
+   * once a user-signed record has verified. Null while unknown.
+   */
+  domainKey: DomainKeyCheck | null;
+  /**
    * The check whose asynchronous results may still land, or null. Anything
    * that changes the file or record ends the run, so a slower earlier check
    * cannot overwrite the current state. It survives `done`, because the log
@@ -80,6 +86,8 @@ export type VerifyAction =
   | { type: "logChecked"; run: number; status: LogStatus }
   /** The key status lookup finished; null when it could not be had. */
   | { type: "userKeyChecked"; run: number; status: UserKeyStatus | null }
+  /** The DNS lookup of the record's domain for its account holder key finished. */
+  | { type: "domainKeyChecked"; run: number; check: DomainKeyCheck }
   | { type: "cancelled" };
 
 export const initialVerifyState: VerifyState = {
@@ -96,6 +104,7 @@ export const initialVerifyState: VerifyState = {
   phase: { kind: "idle" },
   logStatus: null,
   userKeyStatus: null,
+  domainKey: null,
   run: null,
 };
 
@@ -125,7 +134,7 @@ export function endsRun(action: VerifyAction): boolean {
 
 /** The one reset that used to be repeated by hand: no check, no result. */
 function endRun(state: VerifyState): VerifyState {
-  return { ...state, run: null, phase: { kind: "idle" }, logStatus: null, userKeyStatus: null };
+  return { ...state, run: null, phase: { kind: "idle" }, logStatus: null, userKeyStatus: null, domainKey: null };
 }
 
 export function verifyReducer(state: VerifyState, action: VerifyAction): VerifyState {
@@ -181,6 +190,7 @@ export function verifyReducer(state: VerifyState, action: VerifyAction): VerifyS
         phase: { kind: "hashing", done: 0, total: action.total },
         logStatus: null,
         userKeyStatus: null,
+        domainKey: null,
       };
     case "hashProgress":
       if (action.run !== state.run || state.phase.kind !== "hashing") return state;
@@ -192,6 +202,7 @@ export function verifyReducer(state: VerifyState, action: VerifyAction): VerifyS
         phase: { kind: "done", result: action.result, subject: action.subject },
         logStatus: action.checkLog ? { kind: "checking" } : null,
         userKeyStatus: null,
+        domainKey: null,
       };
     case "verifyFailed":
       if (action.run !== state.run) return state;
@@ -200,6 +211,7 @@ export function verifyReducer(state: VerifyState, action: VerifyAction): VerifyS
         phase: { kind: "done", result: { ok: false, reason: "malformed" }, subject: null },
         logStatus: null,
         userKeyStatus: null,
+        domainKey: null,
       };
     case "logChecked":
       if (action.run !== state.run) return state;
@@ -207,6 +219,9 @@ export function verifyReducer(state: VerifyState, action: VerifyAction): VerifyS
     case "userKeyChecked":
       if (action.run !== state.run) return state;
       return { ...state, userKeyStatus: action.status };
+    case "domainKeyChecked":
+      if (action.run !== state.run) return state;
+      return { ...state, domainKey: action.check };
   }
 }
 

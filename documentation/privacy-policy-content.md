@@ -70,6 +70,8 @@ We only share information with:
 
 **Google**: Your authentication is handled by Google OAuth, and usage analytics are collected by Google Analytics. Google's privacy policy applies to both.
 
+**Cloudflare DNS**: When the verify page checks a record signed with the account holder's own key, or when you press "Check DNS" on the upload page, your browser asks Cloudflare's public DNS resolver (cloudflare-dns.com) for the `_contentproof` TXT records of the email's domain. This sends the domain name, not the email address. Cloudflare's privacy policy for its public resolver applies.
+
 **Vercel**: Our hosting provider processes requests according to their privacy policy and security standards.
 
 **Upstash**: Our Redis provider stores signature records, the transparency log and rate-limit counters, when storage is configured.

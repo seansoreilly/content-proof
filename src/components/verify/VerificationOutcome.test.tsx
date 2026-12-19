@@ -84,6 +84,42 @@ describe("VerificationOutcome", () => {
     }
   });
 
+  it("says what the email's domain publishes about the key", () => {
+    const result = { ok: true, keyId: "KEYID123", userSigned: true, userKey: "USERKEY" };
+    const cases = [
+      { check: { status: "listed", domain: "example.com", dnssec: true }, text: "example.com lists this signing key in its DNS (_contentproof.example.com), DNSSEC-validated by the resolver. The domain vouches for the key for its accounts now, not for one person" },
+      { check: { status: "listed", domain: "example.com", dnssec: false }, text: "example.com lists this signing key in its DNS (_contentproof.example.com). The domain" },
+      { check: { status: "not-listed", domain: "example.com", dnssec: false }, text: "example.com publishes ContentProof signing keys, but not this one." },
+      { check: { status: "unavailable", domain: "example.com" }, text: "Could not check whether example.com lists this signing key." },
+    ] as const;
+    for (const { check, text } of cases) {
+      render(
+        <VerificationOutcome result={result} email="a@example.com" attestedMs={at} logStatus={null} domainKey={check} />,
+      );
+      expect(screen.getByTestId("domain-key-status").textContent).toContain(text);
+      cleanup();
+    }
+  });
+
+  it("says nothing about the domain when it publishes no keys, does not apply, or the record is not user-signed", () => {
+    const userSigned = { ok: true, keyId: "KEYID123", userSigned: true, userKey: "USERKEY" };
+    for (const domainKey of [undefined, null, { status: "no-record", domain: "example.com" }, { status: "not-applicable", domain: "gmail.com" }] as const) {
+      render(<VerificationOutcome result={userSigned} email="a@example.com" attestedMs={at} logStatus={null} domainKey={domainKey} />);
+      expect(screen.queryByTestId("domain-key-status")).toBeNull();
+      cleanup();
+    }
+    render(
+      <VerificationOutcome
+        result={{ ok: true, keyId: "KEYID123" }}
+        email="a@example.com"
+        attestedMs={at}
+        logStatus={null}
+        domainKey={{ status: "listed", domain: "example.com", dnssec: true }}
+      />,
+    );
+    expect(screen.queryByTestId("domain-key-status")).toBeNull();
+  });
+
   it("strips hidden characters from the address and says so", () => {
     render(
       <VerificationOutcome
