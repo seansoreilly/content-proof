@@ -177,6 +177,52 @@ describe("verifyDkimAttestation", () => {
     expect(await check(sha1)).toMatchObject({ ok: false, error: "no-valid-signature" });
   });
 
+  it("rejects a signature from a subdomain or parent of the From domain (exact d= alignment)", async () => {
+    const sub = makeDkimKey("em123.example.com", "s1");
+    const raw = await signMessage(buildMessage({ subject: `contentproof-sign: ${HASH}` }), sub);
+    expect(await check(raw, { resolver: fakeResolver([sub]) })).toMatchObject({ ok: false, error: "not-aligned" });
+    const parent = makeDkimKey("example.com", "s1");
+    const fromSub = buildMessage({ from: "Jane <jane@mail.example.com>", subject: `contentproof-sign: ${HASH}` });
+    const signedByParent = await signMessage(fromSub, parent);
+    expect(await check(signedByParent, { resolver: fakeResolver([parent]) })).toMatchObject({
+      ok: false,
+      error: "not-aligned",
+    });
+  });
+
+  it("refuses a non-ASCII From address, which could pass as a lookalike", async () => {
+    const idn = makeDkimKey("xn--pple-43d.com", "s1");
+    const raw = await signMessage(
+      buildMessage({ from: "CEO <ceo@xn--pple-43d.com>", subject: `contentproof-sign: ${HASH}` }),
+      idn
+    );
+    // The punycode (A-label) form is plain ASCII and accepted as written.
+    expect(await check(raw, { resolver: fakeResolver([idn]) })).toMatchObject({ ok: true });
+    const unicode = await signMessage(
+      buildMessage({ from: "CEO <ceo@\u0430pple.com>", subject: `contentproof-sign: ${HASH}` }),
+      idn
+    );
+    expect(await check(unicode, { resolver: fakeResolver([idn]) })).toMatchObject({ ok: false });
+    const unicodeLocal = await signMessage(
+      buildMessage({ from: "J <j\u00e4ne@example.com>", subject: `contentproof-sign: ${HASH}` }),
+      key
+    );
+    expect(await check(unicodeLocal)).toMatchObject({ ok: false, error: "unsupported-address" });
+  });
+
+  it("refuses a hash other than the expected one, and a From address the allowlist rejects", async () => {
+    const raw = await signMessage(buildMessage({ subject: `contentproof-sign: ${HASH}` }), key);
+    const base = { attestAddress: ATTEST, resolver };
+    expect(await verifyDkimAttestation(Buffer.from(raw), { ...base, expectedHashHex: "ab".repeat(32) })).toMatchObject({
+      ok: false,
+      error: "wrong-file",
+    });
+    expect(await verifyDkimAttestation(Buffer.from(raw), { ...base, expectedHashHex: HASH })).toMatchObject({ ok: true });
+    expect(
+      await verifyDkimAttestation(Buffer.from(raw), { ...base, isAllowedEmail: (e) => e.endsWith("@other.test") })
+    ).toMatchObject({ ok: false, error: "domain-not-allowed" });
+  });
+
   it("rejects oversized and empty input before any DNS lookup", async () => {
     let lookups = 0;
     const counting = async (name: string, rrtype: string): Promise<string[][]> => {

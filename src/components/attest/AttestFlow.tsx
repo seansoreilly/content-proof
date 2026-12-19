@@ -64,7 +64,10 @@ export function AttestFlow({ attestAddress }: AttestFlowProps): ReactElement {
     setIssued(null);
     setChecking(true);
     try {
-      const res = await fetch("/api/attest/dkim", {
+      // With the selected file's hash, the server refuses an email naming a
+      // different file before it issues and logs anything.
+      const url = hash ? `/api/attest/dkim?hash=${hash}` : "/api/attest/dkim";
+      const res = await fetch(url, {
         method: "POST",
         headers: { "content-type": "message/rfc822" },
         body: file,

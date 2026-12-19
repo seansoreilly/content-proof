@@ -4,6 +4,7 @@ import { SignOutButton } from "@/components/SignOutButton";
 import { AccountStatus } from "@/components/AccountStatus";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth/options";
+import { isDkimAttestEnabled } from "@/lib/dkim-config";
 
 export default async function Home() {
   const session = await getServerSession(authOptions);
@@ -24,5 +25,5 @@ export default async function Home() {
     </div>
   );
 
-  return <Landing authSection={authSection} session={session} />;
+  return <Landing authSection={authSection} session={session} dkimAttestEnabled={isDkimAttestEnabled()} />;
 }

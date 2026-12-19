@@ -39,7 +39,8 @@ describe("AttestFlow", () => {
   });
 
   it("shows the subject to send once the file is hashed, then the issued record", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ record, logIndex: 0, replay: false }))));
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ record, logIndex: 0, replay: false })));
+    vi.stubGlobal("fetch", fetchMock);
     render(<AttestFlow attestAddress="attest@contentproof.test" />);
     expect(screen.getByTestId("attest-address").textContent).toBe("attest@contentproof.test");
 
@@ -51,6 +52,8 @@ describe("AttestFlow", () => {
     });
     await waitFor(() => expect(screen.getByTestId("attest-result")).toBeTruthy());
     expect(screen.getByTestId("attest-log").textContent).toBe("Transparency log entry #0.");
+    // The server checks the email against the chosen file before issuing anything.
+    expect(fetchMock).toHaveBeenCalledWith(`/api/attest/dkim?hash=${"0".repeat(64)}`, expect.anything());
   });
 
   it("refuses a record for a different file than the one chosen", async () => {

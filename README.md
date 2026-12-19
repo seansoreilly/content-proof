@@ -385,6 +385,10 @@ Optional:
 - `NEXT_PUBLIC_VERIFY_BASE_URL`: base URL used in QR codes.
 - `CONTENTPROOF_DKIM_ATTEST_ADDRESS`: the address a DKIM attestation email
   must be sent to (To or Cc). Defaults to `attest@contentproof.app`.
+- `DKIM_ATTEST_ENABLED=true`: turns on email attestation (`/attest`, its
+  landing link and `POST /api/attest/dkim`). Off by default; turn it on only
+  once the attest address receives mail. The From address must also pass
+  `ALLOWED_EMAIL_DOMAINS`.
 - `NEXT_PUBLIC_GA_MEASUREMENT_ID`: Google Analytics measurement ID. Unset or empty
   uses ContentProof's own ID; set it to `off` to disable GA in a fork. GA only ever loads on the production hostnames (`contentproof.app`,
   `www.contentproof.app`). Visitors in the EU, EEA, UK and Switzerland, or

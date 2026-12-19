@@ -41,9 +41,12 @@ Rules 1 to 4 are read from what the DKIM signature covers, so nobody can
 change them after sending; rule 5 is read from the raw headers and only
 catches mistakes, since an uploader can delete an unsigned header:
 
-1. A DKIM signature passes and is aligned with the From domain (a mailing
-   service's own signature vouches for the service, not its customers). Not
-   from a testing key (`t=y`), not expired, not rsa-sha1, not limited by `l=`.
+1. A DKIM signature passes and its signing domain `d=` is exactly the From
+   domain. Relaxed (organisational-domain) alignment is not enough: a mailing
+   service's delegated subdomain, or a forgotten subdomain someone took over,
+   must not vouch for every address on the parent domain, and a parent's key
+   does not vouch for a subdomain's addresses. Not from a testing key (`t=y`),
+   not expired, not rsa-sha1, not limited by `l=`.
 2. That signature covers From, Subject, and To or Cc.
 3. The signed Subject is exactly `contentproof-sign: <sha-256 hex>`.
 4. The signed To or Cc has the attest address
@@ -51,6 +54,19 @@ catches mistakes, since an uploader can delete an unsigned header:
    an actual recipient, parsed as an address list: an address inside a
    display name or a comment does not count.
 5. One From and one Subject, and not an automatic reply (`Auto-Submitted`).
+
+The From address must also be plain ASCII (an internationalised address such
+as one with a Cyrillic "а" could pass as a lookalike of a real domain; the
+punycode A-label form is accepted and shown as written), and must pass the
+same `ALLOWED_EMAIL_DOMAINS` rule as sign-in. When the upload names the file's
+hash (`?hash=`), an email naming a different hash is refused before anything
+is issued. DKIM key lookups use the system resolver with one 2-second
+attempt, so a slow nameserver chosen by the sender cannot hold the function.
+
+The feature is off unless `DKIM_ATTEST_ENABLED=true`: until then `/attest`
+and the API return 404 and the landing page does not link them. Turn it on
+only once the attest address receives mail (an MX record and a mailbox), or
+every sender's email bounces.
 
 Rules 3 and 4 defeat the obvious forgery: getting an organisation's
 auto-responder or helpdesk to echo an attacker's hash back in a reply that
@@ -61,7 +77,8 @@ One email gives one record: every usable DKIM signature on it is claimed in
 Redis (`NX`), keyed by SHA-256 of the signature bytes, so re-folding the
 header or deleting one of two signatures does not make it look new. Uploading
 the same email again returns the first record unchanged, and appends it to the
-log then if the first upload could not. The
+log then if the first upload could not (only once the first upload is a
+minute old, so two concurrent uploads cannot both append it). The
 DKIM key record is archived permanently by fingerprint and served at
 `/api/dkim-keys/<dk>`, because organisations rotate DKIM keys and remove old
 ones from DNS. Version 4 records are not indexed by email: the address is not
@@ -103,9 +120,14 @@ ContentProof's own signature and transparency log still carry the weight of
   similar rewrite From for DMARC) will DKIM-sign an attacker's Subject and Cc
   under the domain. Rules 3 and 4 do not stop it. A domain with such a group
   can be impersonated this way; the record cannot tell.
-- Claims on a dual-signed email are made one signature at a time. Two
-  concurrent uploads of differently trimmed copies of one email could each
-  get a record.
+- Claims on a dual-signed email are made one signature at a time, and only
+  signatures present in the upload are claimed. So a sender who uploads one
+  copy carrying only signature A, then another carrying only signature B, gets
+  two records for one email. That gives them nothing they could not get by
+  sending two emails.
+- Microsoft 365 (Exchange Online) may not cover To or Cc in its DKIM `h=`
+  list. Then every such email is refused as `headers-not-signed`. It fails
+  closed, but check a real Microsoft 365 message before relying on it.
 
 ## Not done
 

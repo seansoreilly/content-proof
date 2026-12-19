@@ -20,6 +20,7 @@ let records = createMemoryRecordStore();
 let log = createMemoryLogStore();
 let dkim = createMemoryDkimStore();
 let counters = createMemoryStore();
+let enabled = true;
 
 vi.mock("@/lib/redis", () => ({
   getCounterStore: () => counters,
@@ -30,6 +31,7 @@ vi.mock("@/lib/redis", () => ({
 vi.mock("@/lib/dkim-config", () => ({
   getDkimAttestAddress: () => ATTEST,
   getDkimResolver: () => resolver,
+  isDkimAttestEnabled: () => enabled,
 }));
 
 async function load() {
@@ -52,6 +54,14 @@ function post(body: string, ip = "203.0.113.7"): Request {
   });
 }
 
+function postTo(query: string, body: string): Request {
+  return new Request(`http://localhost/api/attest/dkim${query}`, {
+    method: "POST",
+    headers: { "content-type": "message/rfc822", "x-forwarded-for": "203.0.113.20" },
+    body,
+  });
+}
+
 describe("POST /api/attest/dkim", () => {
   beforeEach(() => {
     stubServerKeys();
@@ -59,6 +69,9 @@ describe("POST /api/attest/dkim", () => {
     log = createMemoryLogStore();
     dkim = createMemoryDkimStore();
     counters = createMemoryStore();
+    enabled = true;
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
   it("issues a logged version 4 record that verifies against the file hash", async () => {
@@ -113,7 +126,54 @@ describe("POST /api/attest/dkim", () => {
     const first = (await (await attest.POST(post(raw))).json()) as { record: SignatureRecord; logged: boolean };
     expect(first.logged).toBe(false);
     log.append = realAppend;
+    // Inside the window the first upload may still be logging, so a replay only looks.
+    expect(await (await attest.POST(post(raw))).json()).toMatchObject({ record: first.record, logged: false, replay: true });
+    expect(await log.size()).toBe(0);
+    // After it, a replay finishes the job.
+    vi.spyOn(Date, "now").mockReturnValue(first.record.t + 61_000);
     expect(await (await attest.POST(post(raw))).json()).toMatchObject({ record: first.record, logIndex: 0, logged: true, replay: true });
+    expect(await log.size()).toBe(1);
+  });
+
+  it("logs the record once when the same email is uploaded twice at the same time", async () => {
+    const { attest } = await load();
+    const raw = await signMessage(buildMessage({ subject: `contentproof-sign: ${HASH}` }), key);
+    const [a, b] = await Promise.all([attest.POST(post(raw)), attest.POST(post(raw, "203.0.113.8"))]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(await log.size()).toBe(1);
+  });
+
+  it("is not found while DKIM_ATTEST_ENABLED is off", async () => {
+    enabled = false;
+    const { attest } = await load();
+    const raw = await signMessage(buildMessage({ subject: `contentproof-sign: ${HASH}` }), key);
+    expect((await attest.POST(post(raw))).status).toBe(404);
+    expect(await log.size()).toBe(0);
+  });
+
+  it("refuses an email naming a different file than ?hash before issuing anything", async () => {
+    const { attest } = await load();
+    const raw = await signMessage(buildMessage({ subject: `contentproof-sign: ${HASH}` }), key);
+    const other = "ab".repeat(32);
+    const res = await attest.POST(postTo(`?hash=${other}`, raw));
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ error: "wrong-file" });
+    expect(await log.size()).toBe(0);
+    // Nothing was claimed: the right hash still issues a fresh record.
+    expect(await (await attest.POST(postTo(`?hash=${HASH}`, raw))).json()).toMatchObject({ replay: false, logged: true });
+    expect((await attest.POST(postTo("?hash=nope", raw))).status).toBe(400);
+  });
+
+  it("applies the sign-in domain allowlist to the From address", async () => {
+    vi.stubEnv("ALLOWED_EMAIL_DOMAINS", "contentproof.test");
+    const { attest } = await load();
+    const raw = await signMessage(buildMessage({ subject: `contentproof-sign: ${HASH}` }), key);
+    const res = await attest.POST(post(raw));
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ error: "domain-not-allowed" });
+    expect(await log.size()).toBe(0);
+    vi.stubEnv("ALLOWED_EMAIL_DOMAINS", "example.com");
+    expect((await attest.POST(post(raw, "203.0.113.9"))).status).toBe(200);
   });
 
   it("puts the version 4 record in the transparency log with a verifiable inclusion proof", async () => {

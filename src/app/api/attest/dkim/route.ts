@@ -1,13 +1,18 @@
 import { signDkimAttestation } from "@/lib/crypto/ed25519";
 import { MAX_ATTEST_EMAIL_BYTES, verifyDkimAttestation } from "@/lib/dkim-attest";
-import { getDkimAttestAddress, getDkimResolver } from "@/lib/dkim-config";
+import { isAllowedEmail } from "@/lib/auth/validation";
+import { getDkimAttestAddress, getDkimResolver, isDkimAttestEnabled } from "@/lib/dkim-config";
 import { jsonResponse, publicOptions, publicRoute } from "@/lib/public-route";
 import type { SignatureRecord } from "@/lib/record";
 import { getDkimStore, getLogStore, getRecordStore } from "@/lib/redis";
 
 /**
- * POST /api/attest/dkim  (body: the raw email, as saved from "Show original")
+ * POST /api/attest/dkim[?hash=<sha-256 hex>]  (body: the raw email, as saved from "Show original")
  *   → `{ record, logIndex, logged, replay }` with a version 4 record.
+ *
+ * Off (404) unless DKIM_ATTEST_ENABLED=true. With `hash`, an email naming a
+ * different file is refused before any record is issued. The From address must
+ * pass the same ALLOWED_EMAIL_DOMAINS rule as sign-in.
  *
  * No sign-in: the email's DKIM signature is the credential. The checks are in
  * src/lib/dkim-attest.ts; a refusal is 422 with `{ error, message }`.
@@ -32,6 +37,26 @@ async function logOnce(record: SignatureRecord): Promise<number | null> {
     return null;
   }
 }
+
+/**
+ * How long the first upload of an email gets to put its record in the log. A
+ * replay inside this window only reports the index, so two concurrent uploads
+ * of one email cannot both append it; after it, a replay finishes a first
+ * upload that failed to log.
+ */
+const FIRST_UPLOAD_LOG_WINDOW_MS = 60_000;
+
+/** The record's log index if it is already in the log, without appending. Null when absent or on failure. */
+async function logIndexOf(record: SignatureRecord): Promise<number | null> {
+  try {
+    return await getLogStore().indexOf(record.s);
+  } catch (storeError) {
+    console.error("[attest/dkim] log lookup failed", storeError);
+    return null;
+  }
+}
+
+const HASH_HEX_RE = /^[0-9a-f]{64}$/;
 
 export const OPTIONS = publicOptions(["POST"]);
 
@@ -65,12 +90,19 @@ export const POST: (request: Request) => Promise<Response> = publicRoute(
     logTag: "[attest/dkim] failed",
   },
   async (request: Request): Promise<Response> => {
+    if (!isDkimAttestEnabled()) return jsonResponse({ error: "not-found", message: "Not found" }, 404);
+    const expectedHash = new URL(request.url).searchParams.get("hash")?.toLowerCase();
+    if (expectedHash !== undefined && !HASH_HEX_RE.test(expectedHash)) {
+      return jsonResponse({ error: "bad-hash", message: "hash must be a SHA-256 hex digest." }, 400);
+    }
     const raw = await readCappedBody(request, MAX_ATTEST_EMAIL_BYTES);
     if (!raw) return jsonResponse({ error: "too-large", message: "The email is too large." }, 413);
 
     const checked = await verifyDkimAttestation(raw, {
       attestAddress: getDkimAttestAddress(),
       resolver: getDkimResolver(),
+      expectedHashHex: expectedHash,
+      isAllowedEmail,
     });
     if (!checked.ok) return jsonResponse({ error: checked.error, message: checked.message }, 422);
 
@@ -94,8 +126,10 @@ export const POST: (request: Request) => Promise<Response> = publicRoute(
     }
     if (earlier) {
       // The first upload may have claimed the email and then failed to log
-      // the record; finish that now rather than leave it out of the log.
-      const logIndex = await logOnce(earlier);
+      // the record; finish that now rather than leave it out of the log. But
+      // while the first upload may still be logging, only look it up.
+      const logIndex =
+        now - earlier.t > FIRST_UPLOAD_LOG_WINDOW_MS ? await logOnce(earlier) : await logIndexOf(earlier);
       return jsonResponse({ record: earlier, logIndex, logged: logIndex !== null, replay: true }, 200);
     }
 

@@ -10,9 +10,15 @@ import { isDkimDomain, isDkimSelector, isRecordEmail } from "@/lib/record";
  *
  * The email counts only if all of these hold. The first four are read from
  * what the DKIM signature covers, so nobody can change them after sending:
- *  - a DKIM signature passes, is aligned with the From domain (so a mailing
- *    service's own signature does not vouch for its customers' domains), and
- *    is not from a testing key, expired, rsa-sha1 or body-length limited (l=);
+ *  - a DKIM signature passes, its signing domain (d=) is exactly the From
+ *    domain (not a parent or a subdomain: a mailing service's delegated
+ *    subdomain, or a forgotten one taken over, must not vouch for every
+ *    address on the domain), and it is not from a testing key, expired,
+ *    rsa-sha1 or body-length limited (l=);
+ *  - the From address is plain ASCII (an internationalised address could
+ *    pass as a lookalike of a real one, e.g. a Cyrillic "а" in "apple");
+ *  - the From address is allowed (the same ALLOWED_EMAIL_DOMAINS rule as
+ *    sign-in, passed in by the route);
  *  - that signature covers From, Subject, and To or Cc;
  *  - the signed Subject is exactly `contentproof-sign: <sha-256 hex>`;
  *  - the signed To or Cc has the attest address as an actual recipient (an
@@ -70,7 +76,9 @@ export type DkimAttestError =
   | "unsupported-address"
   | "headers-not-signed"
   | "no-marker"
-  | "not-addressed";
+  | "not-addressed"
+  | "wrong-file"
+  | "domain-not-allowed";
 
 export const DKIM_ATTEST_ERROR_MESSAGES: Record<DkimAttestError, string> = {
   "too-large": `The email is larger than ${MAX_ATTEST_EMAIL_BYTES / 1024} KB. Send the hash in the subject, without attachments.`,
@@ -80,12 +88,16 @@ export const DKIM_ATTEST_ERROR_MESSAGES: Record<DkimAttestError, string> = {
   "duplicate-header": "The email has more than one From, Subject, To or Cc header.",
   "no-valid-signature":
     "No valid DKIM signature was found. Use the copy a recipient received (a Sent-folder copy is usually unsigned), and do not edit it.",
-  "not-aligned": "The email is DKIM-signed, but not by the domain in its From address.",
+  "not-aligned":
+    "The email is DKIM-signed, but not by exactly the domain in its From address (a parent domain or subdomain does not count).",
   "unsupported-domain": "The signing domain or selector is not in a form ContentProof can record.",
-  "unsupported-address": "The From address is not in a form ContentProof can record.",
+  "unsupported-address":
+    "The From address is not in a form ContentProof can record. Internationalised (non-ASCII) addresses are not accepted.",
   "headers-not-signed": "The DKIM signature does not cover the From, Subject and To or Cc headers.",
   "no-marker": "The subject must be exactly “contentproof-sign: <file hash>”, with nothing before or after it.",
   "not-addressed": "The email was not sent to the ContentProof attest address (in To or Cc).",
+  "wrong-file": "That email names a different file than the one you selected.",
+  "domain-not-allowed": "ContentProof does not accept attestations from this email domain.",
 };
 
 export type DkimAttestResult =
@@ -99,6 +111,10 @@ export interface DkimAttestOptions {
   resolver?: DnsTxtResolver;
   /** The time to check the signature's t= and x= against. */
   now?: Date;
+  /** The hash the uploader expects (lowercase hex); a different signed hash is refused before anything is issued. */
+  expectedHashHex?: string;
+  /** Whether the From address may attest (the sign-in allowlist). Omitted means any address. */
+  isAllowedEmail?: (email: string) => boolean;
 }
 
 function failure(error: DkimAttestError): DkimAttestResult {
@@ -144,6 +160,15 @@ export function dkimKeyFingerprint(keyRecord: string): string | null {
   return bytes.length > 0 ? createHash("sha256").update(bytes).digest("base64url") : null;
 }
 
+/** Printable ASCII with exactly one @, and a domain ContentProof can record. */
+function fromDomainOf(email: string): string | null {
+  if (!/^[\x21-\x7e]+$/.test(email)) return null;
+  const at = email.indexOf("@");
+  if (at <= 0 || at !== email.lastIndexOf("@")) return null;
+  const domain = email.slice(at + 1);
+  return isDkimDomain(domain) ? domain : null;
+}
+
 type DkimResult = Awaited<ReturnType<typeof dkimVerify>>["results"][number];
 
 function isUsable(result: DkimResult): boolean {
@@ -180,11 +205,18 @@ export async function verifyDkimAttestation(raw: Buffer, options: DkimAttestOpti
   });
   if (verified.headerFrom.length !== 1) return failure("duplicate-header");
 
+  const email = verified.headerFrom[0].toLowerCase();
+  const fromDomain = fromDomainOf(email);
+  if (!fromDomain || !isRecordEmail(email)) return failure("unsupported-address");
+
   const passing = verified.results.filter((result) => result.status.result === "pass");
-  const usable = passing.filter(isUsable);
+  const exactlyAligned = (result: DkimResult): boolean => (result.signingDomain ?? "").toLowerCase() === fromDomain;
+  const usable = passing.filter((result) => isUsable(result) && exactlyAligned(result));
   const chosen = usable[0];
   if (!chosen) {
-    return failure(passing.some((result) => !result.status.aligned) ? "not-aligned" : "no-valid-signature");
+    return failure(
+      passing.some((result) => !result.status.aligned || !exactlyAligned(result)) ? "not-aligned" : "no-valid-signature"
+    );
   }
 
   const domain = (chosen.signingDomain ?? "").toLowerCase();
@@ -205,8 +237,11 @@ export async function verifyDkimAttestation(raw: Buffer, options: DkimAttestOpti
   const attestAddress = options.attestAddress.toLowerCase();
   if (!recipients.some((field) => addresses(field.value).includes(attestAddress))) return failure("not-addressed");
 
-  const email = verified.headerFrom[0].toLowerCase();
-  if (!isRecordEmail(email)) return failure("unsupported-address");
+  const hashHex = marker[1].toLowerCase();
+  if (options.expectedHashHex !== undefined && options.expectedHashHex.toLowerCase() !== hashHex) {
+    return failure("wrong-file");
+  }
+  if (options.isAllowedEmail && !options.isAllowedEmail(email)) return failure("domain-not-allowed");
 
   // mailauth's id is SHA-256 of the decoded b= bytes, so re-folding the header cannot change it.
   const signatureIds = usable.map((result) =>
@@ -218,7 +253,7 @@ export async function verifyDkimAttestation(raw: Buffer, options: DkimAttestOpti
   return {
     ok: true,
     attestation: {
-      hashHex: marker[1].toLowerCase(),
+      hashHex,
       email,
       domain,
       selector,

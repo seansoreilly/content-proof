@@ -30,11 +30,14 @@ const POINTS = [
 interface LandingProps {
   authSection?: React.ReactNode;
   session?: Session | null;
+  /** Show the email-attestation link (DKIM_ATTEST_ENABLED). */
+  dkimAttestEnabled?: boolean;
 }
 
 export default function Landing({
   authSection,
   session,
+  dkimAttestEnabled = false,
 }: LandingProps): React.JSX.Element {
   const [isHydrated, setIsHydrated] = useState(false);
   const [qr, setQr] = useState<string | null>(null);
@@ -91,13 +94,15 @@ export default function Landing({
       {isHydrated && !isSignedIn && (
         <p className="mt-3 text-sm text-mute">Sign in to sign a file.</p>
       )}
-      <p className="mt-3 text-sm text-mute">
-        Or{" "}
-        <a className="underline" href="/attest">
-          attest a file with an email from your organisation&apos;s domain
-        </a>
-        , with no account.
-      </p>
+      {dkimAttestEnabled && (
+        <p className="mt-3 text-sm text-mute">
+          Or{" "}
+          <a className="underline" href="/attest">
+            attest a file with an email from your organisation&apos;s domain
+          </a>
+          , with no account.
+        </p>
+      )}
 
       <div className="mt-16 flex max-w-[60ch] flex-col gap-8 text-left">
         {POINTS.map((p) => (
