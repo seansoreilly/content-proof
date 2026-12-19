@@ -53,10 +53,25 @@ Content Proof gives you:
 - **Attestation:** a record, signed by ContentProof, that a Google account submitted the hash at a time.
 
 Content Proof does not give you:
-- **Proof the user signed.** The user holds no key. ContentProof's key signs everything, so a verifier is trusting ContentProof and its sign-in check.
+- **Proof of who holds the key.** In current browsers your own key also signs, but on its own only ContentProof says that key is yours. Publishing it in your organisation's DNS (below) lets verifiers check that independently.
 - **Proof of authorship or ownership.** It shows who submitted a hash and when, not who made the file.
 - **Confidentiality.** Signatures do not encrypt files, and anyone with the link can see the email and timestamp.
 - **Revocation.** A record cannot be revoked. Sign the new version of a file if it changes.
+
+## Having your domain vouch for your key
+
+If you sign in with a Google Workspace account on your organisation's domain
+(say `you@example.com`), the upload page shows a DNS record to add:
+
+- **Name:** `_contentproof.example.com`
+- **Type:** TXT
+- **Value:** `v=CP1; k=ed25519; p=<your key>`
+
+Add one record for each browser your team signs from, then press **Check DNS**.
+Once it is live, anyone verifying your records sees that `example.com` lists
+the signing key, checked against public DNS rather than ContentProof. Removing
+a record stops the domain vouching for that key, including on older records.
+This does not apply to Gmail addresses.
 
 ## Common uses
 

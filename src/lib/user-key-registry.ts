@@ -140,10 +140,11 @@ export function createMemoryUserKeyRegistry(): UserKeyRegistry {
     },
     async revoke(email, publicKey, now) {
       const account = normalise(email);
-      const current = byEmail.get(account)?.get(publicKey);
-      if (!current) return null;
+      const keys = byEmail.get(account);
+      const current = keys?.get(publicKey);
+      if (!keys || !current) return null;
       const revoked: UserKeyEntry = { ...current, revokedAt: current.revokedAt ?? now };
-      byEmail.get(account)!.set(publicKey, revoked);
+      keys.set(publicKey, revoked);
       owners.set(publicKey, { email: account, revokedAt: revoked.revokedAt });
       return { ...revoked };
     },

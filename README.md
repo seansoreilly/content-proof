@@ -76,7 +76,8 @@ use. It never trusts a key carried inside the QR code.
 
 To verify in your own code, import or vendor `src/lib/verifier/index.ts`
 (with the few `src/lib` modules it imports: `record`, `keyset`,
-`keyset-client`, `crypto/verify`, `verify-input`, `base64`, `hash-stream`;
+`keyset-client`, `crypto/verify`, `verify-input`, `base64`, `hash-stream`,
+`domain-key`;
 point the `@/` alias at wherever you place them). It has no Next,
 Node or DOM dependencies, only `@noble/hashes` and `@noble/curves`, and runs
 in browsers, Node 18+ and edge runtimes:
@@ -125,6 +126,48 @@ key so you can publish it somewhere you control, which gives verifiers an
 independent binding. Each browser has its own key; records name the key that
 signed them. Browsers without WebCrypto Ed25519 fall back to version 2
 (service attestation only) and the verifier says so.
+
+### Domain-published keys (DNS)
+
+An organisation can vouch for its people's keys in DNS, the way DKIM vouches
+for mail signing keys (ADR 0002, `documentation/adr/0002-domain-published-keys.md`).
+For each key, publish one TXT record on the domain of the signing account's
+email:
+
+```
+_contentproof.example.com.  TXT  "v=CP1; k=ed25519; p=<ukey>"
+```
+
+`<ukey>` is the key the upload page shows (the record's `u` field). The upload
+page prints the exact record for the signed-in domain and has a "Check DNS"
+button. When a version 3 record verifies, the verify page looks up
+`_contentproof.<email domain>` through DNS over HTTPS (Cloudflare) and says
+whether that domain lists the record's key, and whether DNSSEC validated the
+answer. The check reflects DNS now, not at signing time, and never changes the
+verdict. Gmail addresses are not checked.
+
+In your own code:
+
+```ts
+import { checkDomainKey, dohTxtResolver } from "@/lib/verifier";
+
+const check = await checkDomainKey(record.e, record.u, dohTxtResolver());
+// { status: "listed", domain: "example.com", dnssec: true }
+// status is one of listed | not-listed | no-record | unavailable | not-applicable
+
+// In Node, use the system resolver instead:
+import { promises as dns } from "node:dns";
+const nodeResolver = async (name: string) => {
+  try {
+    return { records: (await dns.resolveTxt(name)).map((parts) => parts.join("")), authenticated: false };
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOTFOUND" || (e as NodeJS.ErrnoException).code === "ENODATA") {
+      return { records: [], authenticated: false };
+    }
+    throw e;
+  }
+};
+```
 
 Optional endpoints:
 

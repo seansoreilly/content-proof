@@ -43,6 +43,8 @@ const contentSecurityPolicy = [
     "https://*.googletagmanager.com",
     // GA4 sends some beacons to www.google.com/g/collect
     "https://www.google.com",
+    // DNS over HTTPS for domain-published signing keys (src/lib/domain-key.ts, ADR 0002)
+    "https://cloudflare-dns.com",
     ...(isProduction ? [] : ["ws:", "wss:"]),
   ].join(" "),
   "worker-src 'self' blob:",

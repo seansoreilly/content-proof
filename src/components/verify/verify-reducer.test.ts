@@ -110,6 +110,25 @@ describe("verifyReducer", () => {
     expect(verifyReducer(changed, { type: "userKeyChecked", run: 1, status: revoked })).toBe(changed);
   });
 
+  it("records the domain key check for the current run only", () => {
+    const listed = { status: "listed", domain: "example.com", dnssec: true } as const;
+    const done = run(
+      ready,
+      { type: "verifyStarted", run: 1, total: 5 },
+      { type: "verified", run: 1, result: success, subject: { email: "a@example.com", attestedMs: 1 }, checkLog: true },
+    );
+    expect(done.domainKey).toBeNull();
+    const checked = verifyReducer(done, { type: "domainKeyChecked", run: 1, check: listed });
+    expect(checked.domainKey).toEqual(listed);
+    expect(checked.phase).toBe(done.phase);
+    const rerun = verifyReducer(checked, { type: "verifyStarted", run: 2, total: 5 });
+    expect(rerun.domainKey).toBeNull();
+    expect(verifyReducer(rerun, { type: "domainKeyChecked", run: 1, check: listed })).toBe(rerun);
+    const cleared = verifyReducer(checked, { type: "recordCleared" });
+    expect(cleared.domainKey).toBeNull();
+    expect(verifyReducer(cleared, { type: "domainKeyChecked", run: 1, check: listed })).toBe(cleared);
+  });
+
   it("returns to idle with no error when cancelled", () => {
     const s = run(ready, { type: "verifyStarted", run: 1, total: 5 }, { type: "cancelled" });
     expect(s.phase).toEqual({ kind: "idle" });

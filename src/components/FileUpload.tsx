@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Eyebrow } from "@/components/ui";
 import { SignInButton } from "@/components/SignInButton";
 import { BatchList } from "@/components/upload/BatchList";
+import { DomainKeySetup } from "@/components/upload/DomainKeySetup";
 import { DropZone } from "@/components/upload/DropZone";
 import { HashProgress } from "@/components/upload/HashProgress";
 import { SignedResult } from "@/components/upload/SignedResult";
@@ -100,6 +101,7 @@ export default function FileUpload({ email }: FileUploadProps): React.JSX.Elemen
               Publish this key where people can find you so they can tie your records to you, not just to
               your account.
             </p>
+            <DomainKeySetup key={userKey.publicKey} email={email} publicKey={userKey.publicKey} />
           </>
         ) : (
           <p className="text-sm text-mute">Preparing your signing key…</p>
