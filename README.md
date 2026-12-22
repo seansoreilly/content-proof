@@ -16,14 +16,15 @@ does not prove who wrote the file or who owns it.
 - **Two signatures.** The browser holds a non-extractable Ed25519 key
   (WebCrypto, stored in IndexedDB) and signs first. The service verifies that
   signature, then countersigns. The service never sees the private key.
-- **The record is the QR code.** The payload sits in the URL fragment, so the
-  server never receives it. The in-browser verifier checks it against the
+- **The record is the QR code.** The payload sits in the URL fragment, so
+  opening a verification link does not send it to the server. The in-browser verifier checks it against the
   published key set. The verifier (`src/lib/verifier/index.ts`) depends only
   on `@noble/hashes` and `@noble/curves`.
 - **A transparency log.** Issued records go into an append-only RFC 6962 Merkle
   tree. The service signs the tree head and serves inclusion and consistency
-  proofs. A GitHub Actions workflow archives the head in `log-heads/`, and two
-  RFC 3161 timestamp authorities (DigiCert and Sectigo) timestamp each one.
+  proofs. A GitHub Actions workflow archives the head in `log-heads/` daily,
+  and since 13 December 2026 two RFC 3161 timestamp authorities (DigiCert and
+  Sectigo) timestamp each one.
 - **Other trust routes.** An organisation can publish keys in DNS, like DKIM,
   and can attest a file through a DKIM-signed email. Both are described below.
 
@@ -55,7 +56,8 @@ record is not in the transparency log.
   it signs. Version 2 records, made by browsers without Ed25519 WebCrypto, carry
   no signature from the account holder.
 - Trust rests on ContentProof's signing key. The archived tree heads limit
-  back-dating but do not remove that trust.
+  back-dating but do not remove that trust. As of 22 December 2026 the hosted
+  log is empty, so the heads archived so far cover no records.
 - Without Redis the app stores records and the log in memory and loses them on
   restart. The stored copy of a record expires after 365 days. The record
   itself still verifies, because verification needs only the published keys.
