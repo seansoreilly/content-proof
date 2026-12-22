@@ -1,5 +1,71 @@
 # ContentProof
 
+ContentProof records that a file existed, and that a given Google account
+submitted it, at a given time. Your browser hashes the file, so the file itself
+is never uploaded. The service countersigns the hash, the account and the time.
+Anyone can check the result later, without an account, against published keys.
+
+It is for people who need someone else to be able to check that a file
+existed in a given form at a given time, and which account submitted it. It
+does not prove who wrote the file or who owns it.
+
+![The ContentProof home page: a sample seal with a QR code, the text "Attested", and sign-in and verify buttons. The seal is an illustration, not a real record.](documentation/images/home.png)
+
+## What is technically interesting
+
+- **Two signatures.** The browser holds a non-extractable Ed25519 key
+  (WebCrypto, stored in IndexedDB) and signs first. The service verifies that
+  signature, then countersigns. The service never sees the private key.
+- **The record is the QR code.** The payload sits in the URL fragment, so
+  opening a verification link does not send it to the server. The in-browser verifier checks it against the
+  published key set. The verifier (`src/lib/verifier/index.ts`) depends only
+  on `@noble/hashes` and `@noble/curves`.
+- **A transparency log.** Issued records go into an append-only RFC 6962 Merkle
+  tree. The service signs the tree head and serves inclusion and consistency
+  proofs. A GitHub Actions workflow archives the head in `log-heads/` daily,
+  and since 13 December 2026 two RFC 3161 timestamp authorities (DigiCert and
+  Sectigo) timestamp each one.
+- **Other trust routes.** An organisation can publish keys in DNS, like DKIM,
+  and can attest a file through a DKIM-signed email. Both are described below.
+
+Built with Next.js 15, TypeScript, next-auth, and Upstash Redis for storage.
+CI runs typecheck, lint, tests and a build.
+
+## Try it
+
+- **Verify a record, no sign-in.** Open
+  [www.contentproof.app/verify](https://www.contentproof.app/verify), paste a
+  verification link, and choose the file. The check runs in your browser.
+- **Sign a file.** This needs a Google sign-in on the hosted site.
+- **Run it locally.** Use Node 22 and npm 10 (see [Getting started](#getting-started)).
+  The verify page works locally without real Google credentials. Signing needs
+  Google OAuth, or the development-only `DEBUG_AUTH` bypass.
+
+![The Verify page with an empty record box, a QR image picker and a file picker.](documentation/images/verify.png)
+
+This is the result of checking a file against a record. The record was made
+locally with a throwaway key and an example address, so the log line says the
+record is not in the transparency log.
+
+![The Verify page after a check: "Attestation verified", saying ContentProof attests that demo@example.com submitted this exact file, with the key id shown.](documentation/images/verify-result.png)
+
+## Known limits
+
+- A record proves a submission, not authorship or ownership.
+- The link between a browser key and an account is asserted by the service when
+  it signs. Version 2 records, made by browsers without Ed25519 WebCrypto, carry
+  no signature from the account holder.
+- Trust rests on ContentProof's signing key. The archived tree heads limit
+  back-dating but do not remove that trust. As of 22 December 2026 the hosted
+  log is empty, so the heads archived so far cover no records.
+- Without Redis the app stores records and the log in memory and loses them on
+  restart. The stored copy of a record expires after 365 days. The record
+  itself still verifies, because verification needs only the published keys.
+- Files are limited to 500 MB, and 20 files per batch on the upload page.
+- Sign-in is Google only. Email (DKIM) attestation is off unless enabled.
+
+## What a record proves
+
 ContentProof is an attestation (notary) service. You sign in with Google, your
 browser hashes a file with SHA-256 and signs the hash with a key held in that
 browser, and the server countersigns who, what and when with the ContentProof
@@ -385,6 +451,9 @@ other registry failure is logged and signing goes ahead.
   `src/lib/user-key-status.ts` is a browser-safe client for it.
 
 ## Getting started
+
+Use Node 22 and npm 10. `.npmrc` sets `engine-strict`, so other major versions
+fail at install.
 
 ```bash
 npm install
