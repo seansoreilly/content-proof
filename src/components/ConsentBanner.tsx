@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Button, Panel } from "@/components/ui";
 import {
   GA_TRACKING_ID,
+  applyNotrack,
   browserStorage,
   loadGoogleAnalytics,
   readConsent,
@@ -30,6 +31,8 @@ export function ConsentBanner(): ReactElement | null {
 
   useEffect(() => {
     let cancelled = false;
+    // Stored now so ?notrack=1 sticks even if GA only loads on a later page.
+    if (GA_TRACKING_ID !== null) applyNotrack(GA_TRACKING_ID);
     const storage = browserStorage();
     const context: AnalyticsContext = {
       trackingId: GA_TRACKING_ID,
