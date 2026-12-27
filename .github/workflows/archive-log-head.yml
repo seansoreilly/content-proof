@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # The verifier is plain Node with no dependencies, so no npm ci.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Fetch, verify and store the signed tree head
