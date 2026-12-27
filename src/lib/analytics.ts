@@ -210,6 +210,30 @@ export async function fetchConsentRequired(fetchImpl: typeof fetch = fetch): Pro
   }
 }
 
+/** localStorage key that keeps this browser out of GA, set by visiting with ?notrack=1. */
+export const NOTRACK_STORAGE_KEY = "notrack";
+
+/**
+ * `?notrack=1` keeps this browser out of GA (`?notrack=0` undoes it) and
+ * automated browsers are ignored, via gtag's `ga-disable-<ID>` opt-out flag.
+ * Call before gtag's config. Never throws.
+ */
+export function applyNotrack(trackingId: string): void {
+  if (typeof window === "undefined") return;
+  let optedOut = false;
+  try {
+    const param = new URLSearchParams(window.location.search).get("notrack");
+    if (param === "1") window.localStorage.setItem(NOTRACK_STORAGE_KEY, "1");
+    if (param === "0") window.localStorage.removeItem(NOTRACK_STORAGE_KEY);
+    optedOut = window.localStorage.getItem(NOTRACK_STORAGE_KEY) === "1";
+  } catch {
+    // Blocked storage: the automated-browser check below still applies.
+  }
+  if (optedOut || window.navigator?.webdriver) {
+    Object.assign(window, { [`ga-disable-${trackingId}`]: true });
+  }
+}
+
 const GTAG_SCRIPT_ID = "ga-gtag";
 
 /**
@@ -228,6 +252,7 @@ export function loadGoogleAnalytics(trackingId: string | null = GA_TRACKING_ID):
     // eslint-disable-next-line prefer-rest-params
     dataLayer.push(arguments);
   };
+  applyNotrack(trackingId);
   window.gtag("js", new Date());
   window.gtag("config", trackingId);
 
