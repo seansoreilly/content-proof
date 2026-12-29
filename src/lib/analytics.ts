@@ -85,7 +85,7 @@ export interface AnalyticsEvents {
   sign_file: { key_type: "user_key" | "service_only"; is_image: boolean };
   sign_file_failed: { error_type: SignFailureType };
   download_seal: Record<string, never>;
-  copy_record: { target: "link" | "record" | "record_page" };
+  copy_record: { target: "link" | "record" | "record_page" | "html_snippet" };
   share_record: { target: "record_page" };
   verify_started: { record_kind: "record" | "legacy" };
   verify_signature: {

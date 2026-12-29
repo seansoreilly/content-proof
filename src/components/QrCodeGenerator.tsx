@@ -155,7 +155,9 @@ export const QrCodeGenerator: React.FC<Props> = ({ record, size = 288, showRecor
 
       <details className="w-full">
         <summary className="eyebrow cursor-pointer select-none">Raw record</summary>
-        <code className="mt-3 block break-all font-mono text-[13px]">{encodedRecord}</code>
+        <code data-testid="raw-record" className="mt-3 block break-all font-mono text-[13px]">
+          {encodedRecord}
+        </code>
         <Button variant="secondary" className="mt-3" onClick={() => void copy("record")}>
           {copied === "record" ? "Copied" : "Copy record"}
         </Button>

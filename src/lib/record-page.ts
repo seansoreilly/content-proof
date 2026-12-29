@@ -13,3 +13,12 @@ export function recordPageUrl(signature: string): string | null {
     (typeof window !== "undefined" ? window.location.origin : DEFAULT_SITE_ORIGIN);
   return `${base.replace(/\/+$/, "")}/sig/${signature}`;
 }
+
+/**
+ * An HTML link to a record page, for someone to paste into their own site. It
+ * carries only the page address, which names no account.
+ */
+export function recordPageSnippet(url: string): string {
+  const href = url.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return `<a href="${href}">Verify this file on ContentProof</a>`;
+}

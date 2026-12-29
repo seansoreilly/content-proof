@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { recordPageUrl } from "@/lib/record-page";
+import { recordPageSnippet, recordPageUrl } from "@/lib/record-page";
 
 const signature = "A".repeat(86);
 
@@ -20,5 +20,19 @@ describe("recordPageUrl", () => {
   it("builds nothing from a value that is not a signature", () => {
     expect(recordPageUrl('"><script>')).toBeNull();
     expect(recordPageUrl("")).toBeNull();
+  });
+});
+
+describe("recordPageSnippet", () => {
+  it("is a plain link to the record page", () => {
+    expect(recordPageSnippet(`https://records.example.com/sig/${signature}`)).toBe(
+      `<a href="https://records.example.com/sig/${signature}">Verify this file on ContentProof</a>`,
+    );
+  });
+
+  it("escapes the address so it cannot leave the attribute", () => {
+    expect(recordPageSnippet('https://x.example/"><img>&')).toBe(
+      '<a href="https://x.example/&quot;&gt;&lt;img&gt;&amp;">Verify this file on ContentProof</a>',
+    );
   });
 });

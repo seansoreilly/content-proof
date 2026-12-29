@@ -100,7 +100,7 @@ try {
   for (let i = 0; i < (await entries.count()); i++) {
     await entries.nth(i).click();
     await page.locator('img[alt="QR code containing the verification link"]').waitFor({ timeout: 10_000 });
-    records.push((await page.locator("details code").first().textContent())?.trim());
+    records.push((await page.getByTestId("raw-record").textContent())?.trim());
   }
   check("each entry shows its own seal and record", new Set(records).size === 3 && records.every(Boolean));
   check("records are version 3 (signed by this browser's key)", records.every((r) => r?.startsWith("3~")));
@@ -154,7 +154,7 @@ try {
   check("upload page shows the replacement key", Boolean(secondKey) && secondKey !== firstKey);
   await page.setInputFiles('input[type="file"]', files[3]);
   await page.locator('img[alt="QR code containing the verification link"]').waitFor({ timeout: 60_000 }).catch(() => {});
-  const fourth = (await page.locator("details code").first().textContent())?.trim() ?? "";
+  const fourth = (await page.getByTestId("raw-record").textContent())?.trim() ?? "";
   check("signing works with the replacement key", fourth.startsWith("3~") && fourth.split("~")[6] === secondKey);
 
   await verify(records[0], files[0]);

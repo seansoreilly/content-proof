@@ -35,6 +35,14 @@ describe("RecordPageShare", () => {
     expect(track.mock.calls).toEqual([["copy_record", { target: "record_page" }]]);
   });
 
+  it("copies an HTML link with no account details", async () => {
+    render(<RecordPageShare signature={signature} />);
+    fireEvent.click(screen.getByRole("button", { name: "Copy HTML" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("HTML link copied"));
+    expect(writeText).toHaveBeenCalledWith(`<a href="${url}">Verify this file on ContentProof</a>`);
+    expect(track.mock.calls).toEqual([["copy_record", { target: "html_snippet" }]]);
+  });
+
   it("offers the share sheet only where the browser has one", () => {
     render(<RecordPageShare signature={signature} />);
     expect(screen.queryByRole("button", { name: "Share record page" })).toBeNull();
