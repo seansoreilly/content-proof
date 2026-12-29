@@ -22,4 +22,8 @@ describe("record page metadata", () => {
     expect(text).not.toContain("@");
     expect(text).not.toMatch(/[A-Za-z0-9_-]{43}|[0-9a-f]{64}/);
   });
+
+  it("keeps record pages, which show an email address, out of search results", () => {
+    expect(recordPageMetadata().robots).toEqual({ index: false });
+  });
 });

@@ -18,6 +18,9 @@ export function recordPageMetadata(): Metadata {
   return {
     title: TITLE,
     description: DESCRIPTION,
+    // Record pages show an email address: anyone with the link may read one,
+    // but search engines should not list them.
+    robots: { index: false },
     // A page's openGraph replaces the layout's whole object, whose url and
     // title are the home page's, so each field is set here.
     openGraph: { title, description: DESCRIPTION, siteName: "ContentProof", type: "website" },

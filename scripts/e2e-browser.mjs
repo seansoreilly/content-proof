@@ -81,7 +81,7 @@ try {
 
   // Upload: several files at once, signed with this browser's key.
   await page.goto(`${BASE}/upload`, { waitUntil: "networkidle" });
-  const keyLocator = page.locator('[data-testid="user-key"] code');
+  const keyLocator = page.locator('[data-testid="user-key"] code').first();
   await keyLocator.waitFor({ timeout: 20_000 });
   const firstKey = (await keyLocator.textContent())?.trim();
   check("upload page shows this browser's key", Boolean(firstKey), firstKey);
