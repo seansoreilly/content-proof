@@ -131,7 +131,9 @@ side gutter minimum.
 - Sign a file (`/upload`): h1 "Sign a file", `Panel` holding the drop zone
   and progress, then the result: `Seal` around the QR (pressed when the record
   arrives), `RecordSummary`, primary "Download seal" (uses `composeSealPng`),
-  secondary "Copy link", details "Raw record" with "Copy record".
+  secondary "Copy link", a "Record page" section (copy and share the
+  `/sig/[signature]` address, only for a stored record), details "Raw record"
+  with "Copy record".
 - Verify (`/verify`): h1 "Verify", one `Panel` with sections "Load the
   record" and "Check the file" separated by a relief rule, then
   `VerifyResult`. Keep every existing `data-testid` and the existing

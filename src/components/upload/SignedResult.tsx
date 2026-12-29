@@ -55,7 +55,7 @@ export function SignedResult({ entry, previewUrl }: SignedResultProps): ReactEle
 
       {entry.status.kind === "done" && (
         <div className="flex flex-col gap-3">
-          <QrCodeGenerator record={entry.status.record} />
+          <QrCodeGenerator record={entry.status.record} showRecordPage={entry.status.logged} />
           {!entry.status.logged && (
             <p className="text-sm text-mute" data-testid="not-logged">
               Signed, but the service could not store this record or add it to the transparency log. The seal still

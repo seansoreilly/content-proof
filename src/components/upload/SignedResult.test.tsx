@@ -4,7 +4,9 @@ import type { UploadEntry } from "@/components/upload/upload-reducer";
 
 // The seal draws to a canvas, which jsdom lacks; only its presence matters here.
 vi.mock("@/components/QrCodeGenerator", () => ({
-  QrCodeGenerator: () => <div data-testid="seal" />,
+  QrCodeGenerator: ({ showRecordPage }: { showRecordPage?: boolean }) => (
+    <div data-testid="seal" data-record-page={String(showRecordPage)} />
+  ),
 }));
 
 const { SignedResult } = await import("@/components/upload/SignedResult");
@@ -24,6 +26,14 @@ describe("SignedResult", () => {
     expect(screen.getByTestId("not-logged").textContent).toBe(
       "Signed, but the service could not store this record or add it to the transparency log. The seal still verifies; keep it safe.",
     );
+  });
+
+  it("offers the record page only for a record the service stored", () => {
+    for (const logged of [true, false]) {
+      render(<SignedResult entry={entry({ kind: "done", record, logged })} previewUrl={null} />);
+      expect(screen.getByTestId("seal").getAttribute("data-record-page")).toBe(String(logged));
+      cleanup();
+    }
   });
 
   it("says nothing extra for a logged record or one not signed yet", () => {
