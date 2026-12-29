@@ -574,6 +574,8 @@ bump the version in `package.json` deliberately), or build locally with
 the host. Keep `ED25519_PRIVATE_KEY` secret; the public key is published at
 `/.well-known/public-keys.json`. To rotate, set a new keypair and move the old
 public key into `ED25519_PUBLIC_KEYS_PREVIOUS`.
+See [key recovery](documentation/key-recovery.md) for backup, rotation order and
+what to do if the key is lost or leaked.
 
 ## End-to-end tests on a preview
 
