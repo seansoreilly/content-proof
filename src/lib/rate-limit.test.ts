@@ -115,11 +115,17 @@ describe("rate limiter", () => {
     expect(await res.json()).toEqual({ error: "Too many requests" });
   });
 
-  it("extracts the first forwarded IP", () => {
-    const req = new Request("http://x", {
-      headers: { "x-forwarded-for": "203.0.113.9, 10.0.0.1" },
+  it("prefers platform headers, then the last forwarded entry", () => {
+    const vercel = new Request("http://x", {
+      headers: { "x-vercel-forwarded-for": "203.0.113.9", "x-forwarded-for": "198.51.100.1" },
     });
-    expect(getClientIp(req)).toBe("203.0.113.9");
+    expect(getClientIp(vercel)).toBe("203.0.113.9");
+    const real = new Request("http://x", { headers: { "x-real-ip": "203.0.113.7" } });
+    expect(getClientIp(real)).toBe("203.0.113.7");
+    const spoofed = new Request("http://x", {
+      headers: { "x-forwarded-for": "198.51.100.1, 203.0.113.9" },
+    });
+    expect(getClientIp(spoofed)).toBe("203.0.113.9");
     expect(getClientIp(new Request("http://x"))).toBe("unknown");
   });
 });

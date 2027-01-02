@@ -88,9 +88,16 @@ export function createRateLimiter(store: CounterStore, options: RateLimitOptions
 }
 
 export function getClientIp(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  const first = forwarded?.split(",")[0]?.trim();
-  return first && first.length > 0 ? first : "unknown";
+  // Prefer headers the platform sets itself. The first x-forwarded-for entry is
+  // client-controlled on any host that appends rather than overwrites, so the
+  // fallback takes the last entry (the one added by the nearest proxy).
+  const platform = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
+  if (platform) return platform;
+  const real = request.headers.get("x-real-ip")?.trim();
+  if (real) return real;
+  const parts = request.headers.get("x-forwarded-for")?.split(",") ?? [];
+  const last = parts[parts.length - 1]?.trim();
+  return last && last.length > 0 ? last : "unknown";
 }
 
 /**
